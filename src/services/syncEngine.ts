@@ -7,6 +7,7 @@ import { isBrowserOnline, supabaseConfig } from '../lib/network'
 import { markOutboxFailed, markOutboxSynced } from './audit'
 import { nextInvoiceNumber } from './sequences'
 import { buildSyncPayload } from './syncPayload'
+import { queueBootstrapRecords } from './syncBootstrap'
 
 export function buildSupabaseClient(): SupabaseClient | null {
   const cfg = supabaseConfig()
@@ -38,6 +39,11 @@ export async function runSync(
   targetDb: SraCarpetsDatabase = db,
   client: SupabaseClient | null = supabase
 ): Promise<SyncRunSummary> {
+  // Documents reference the bootstrapped shop/owner/customer rows, so make
+  // sure those are queued ahead of anything tier 2 or above.
+  if (isBrowserOnline()) {
+    await queueBootstrapRecords(targetDb).catch(() => 0)
+  }
   const summary: SyncRunSummary = { processed: 0, synced: 0, failed: 0, conflicts: 0, remaining: 0 }
   if (!isBrowserOnline()) {
     summary.remaining = await targetDb.sync_outbox.where('status').anyOf('pending', 'failed').count()
