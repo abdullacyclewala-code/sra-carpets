@@ -35,6 +35,9 @@ jobs:
         env:
           # The app is served from /<repo>/ on GitHub Pages.
           VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          # Public Supabase project settings (repo variables, not secrets).
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
 
       - name: Disable Jekyll processing

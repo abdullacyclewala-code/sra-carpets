@@ -6,6 +6,7 @@ import { PageHeader, Card, Badge, EmptyState, Tabs, ErrorNote } from '../compone
 import { isCloudConfigured, supabaseConfig, connectionReason, isDeviceOnline } from '../lib/network'
 import { runSync } from '../services/syncEngine'
 import { exportBackup, downloadBackup, restoreBackup } from '../services/backup'
+import { CloudSignIn } from '../components/CloudSignIn'
 
 type Tab = 'outbox' | 'conflicts' | 'device' | 'recovery'
 
@@ -212,9 +213,14 @@ export function SyncPage() {
           <Card>
             <h2 className="text-[13px] font-bold text-navy mb-2">Cloud connection</h2>
             {config ? (
-              <div className="text-[12.5px] space-y-1">
-                <div className="flex justify-between"><span className="text-muted">Supabase URL</span><span className="mono truncate max-w-[240px]">{config.url}</span></div>
-                <div className="flex justify-between"><span className="text-muted">Anon key</span><span>••••••{config.anonKey.slice(-4)}</span></div>
+              <div className="space-y-2">
+                <div className="text-[12.5px] space-y-1">
+                  <div className="flex justify-between"><span className="text-muted">Supabase URL</span><span className="mono truncate max-w-[240px]">{config.url}</span></div>
+                  <div className="flex justify-between"><span className="text-muted">Anon key</span><span>••••••{config.anonKey.slice(-4)}</span></div>
+                </div>
+                <div className="border-t border-line pt-2">
+                  <CloudSignIn />
+                </div>
               </div>
             ) : (
               <div className="text-[12.5px] text-muted">

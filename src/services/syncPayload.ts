@@ -1,0 +1,146 @@
+import type { SraCarpetsDatabase } from '../db/dexie'
+
+/**
+ * Outbox items historically carried only identifiers (`{ sale_id }`), which is
+ * enough for a device to know *what* happened but not enough for a server to
+ * write anything — the row itself never left the device.
+ *
+ * This module turns an identifier-only payload into the full records the RPCs
+ * need, read from the local database at push time. It is deliberately
+ * best-effort: a missing child row must not block the parent from syncing, so
+ * absent collections are simply omitted.
+ */
+
+/** Plain record shape used for wire payloads. */
+type Row = Record<string, unknown>
+
+const asArray = <T,>(rows: T[] | undefined | null): T[] => (Array.isArray(rows) ? rows : [])
+
+/** Strip undefined values before sending; domain types are accepted as-is. */
+function clean<T>(row: T | undefined): Record<string, unknown> | undefined {
+  if (!row) return undefined
+  const out: Row = {}
+  for (const [k, v] of Object.entries(row as Record<string, unknown>)) {
+    if (v === undefined) continue
+    out[k] = v
+  }
+  return out
+}
+
+function cleanMany<T>(rows: T[]): Array<Record<string, unknown>> {
+  return rows.map((r) => clean(r)).filter((r): r is Record<string, unknown> => Boolean(r))
+}
+
+/**
+ * Build the server payload for an outbox item.
+ * Returns the original payload unchanged when no enrichment rule matches.
+ */
+export async function buildSyncPayload(
+  actionType: string,
+  payload: Record<string, unknown>,
+  targetDb: SraCarpetsDatabase
+): Promise<Record<string, unknown>> {
+  switch (actionType) {
+    case 'post_sale': {
+      const saleId = payload.sale_id as string | undefined
+      if (!saleId) return payload
+      const sale = await targetDb.sales.get(saleId)
+      if (!sale) return payload
+      const [items, salePayments] = await Promise.all([
+        targetDb.sale_items.where('sale_id').equals(saleId).toArray(),
+        targetDb.sale_payments.where('sale_id').equals(saleId).toArray(),
+      ])
+      const paymentIds = [...new Set(asArray(salePayments).map((p) => p.payment_id).filter(Boolean))] as string[]
+      const payments = paymentIds.length ? await targetDb.payments.bulkGet(paymentIds) : []
+      return {
+        sale: clean(sale),
+        items: cleanMany(items),
+        payments: cleanMany(payments.filter((p): p is NonNullable<typeof p> => Boolean(p))),
+        sale_payments: cleanMany(salePayments),
+      }
+    }
+
+    case 'post_sale_return': {
+      // Some paths already send the row; only enrich the identifier-only shape.
+      if (payload.sales_return) return payload
+      const fromInput = (payload.return_input as Row | undefined)?.result as Row | undefined
+      const returnId = (payload.return_id as string | undefined) ?? (fromInput?.id as string | undefined)
+      if (!returnId) return payload
+      const salesReturn = await targetDb.sales_returns.get(returnId)
+      if (!salesReturn) return payload
+      const items = await targetDb.sales_return_items.where('sales_return_id').equals(returnId).toArray()
+      return { sales_return: clean(salesReturn), items: cleanMany(items) }
+    }
+
+    case 'post_purchase': {
+      const purchaseId = payload.purchase_id as string | undefined
+      if (!purchaseId) return payload
+      const purchase = await targetDb.purchases.get(purchaseId)
+      if (!purchase) return payload
+      const items = await targetDb.purchase_items.where('purchase_id').equals(purchaseId).toArray()
+      return { purchase: clean(purchase), items: cleanMany(items) }
+    }
+
+    case 'post_transfer': {
+      const transferId = payload.transfer_id as string | undefined
+      if (!transferId) return payload
+      const transfer = await targetDb.stock_transfers.get(transferId)
+      if (!transfer) return payload
+      const items = await targetDb.stock_transfer_items.where('transfer_id').equals(transferId).toArray()
+      return { transfer: clean(transfer), items: cleanMany(items) }
+    }
+
+    case 'post_expense': {
+      const expenseId = payload.expense_id as string | undefined
+      if (!expenseId) return payload
+      const expense = await targetDb.expenses.get(expenseId)
+      return expense ? { expense: clean(expense) } : payload
+    }
+
+    case 'post_cash_session': {
+      // Cash-session and handover pushes both funnel through this action.
+      if (payload.cash_session) {
+        const id = (payload.cash_session as Row).id as string | undefined
+        const fresh = id ? await targetDb.cash_sessions.get(id) : undefined
+        return { cash_session: clean(fresh ?? (payload.cash_session as Row)) }
+      }
+      if (payload.handover) {
+        const id = (payload.handover as Row).id as string | undefined
+        const fresh = id ? await targetDb.cash_handovers.get(id) : undefined
+        return { handover: clean(fresh ?? (payload.handover as Row)) }
+      }
+      return payload
+    }
+
+    case 'post_payment': {
+      const payment = payload.payment as Row | undefined
+      if (!payment?.id) return payload
+      const fresh = await targetDb.payments.get(payment.id as string)
+      return { payment: clean(fresh ?? payment), allocations: asArray(payload.allocations as Row[] | undefined) }
+    }
+
+    case 'post_stock_adjustment': {
+      const adjustmentId = payload.adjustment_id as string | undefined
+      if (!adjustmentId) return payload
+      const adjustment = await targetDb.stock_adjustments.get(adjustmentId)
+      return adjustment ? { adjustment: clean(adjustment) } : payload
+    }
+
+    case 'resolve_cost': {
+      const lotId = (payload.lot_id as string | undefined) ?? ((payload.lot as Row | undefined)?.id as string | undefined)
+      if (!lotId) return payload
+      const lot = await targetDb.stock_lots.get(lotId)
+      return lot ? { lot: clean(lot) } : payload
+    }
+
+    case 'post_summary': {
+      const summary = payload.summary as Row | undefined
+      return summary ? { summary: clean(summary) } : payload
+    }
+
+    default:
+      // Master records (products, customers, suppliers, locations, staff,
+      // categories) already carry their rows from the catalog service.
+      return payload
+  }
+}

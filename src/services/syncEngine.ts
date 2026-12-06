@@ -6,6 +6,7 @@ import { nowISO } from '../lib/ids'
 import { isBrowserOnline, supabaseConfig } from '../lib/network'
 import { markOutboxFailed, markOutboxSynced } from './audit'
 import { nextInvoiceNumber } from './sequences'
+import { buildSyncPayload } from './syncPayload'
 
 export function buildSupabaseClient(): SupabaseClient | null {
   const cfg = supabaseConfig()
@@ -67,7 +68,8 @@ export async function runSync(
 
     let outcome: PushOutcome
     try {
-      outcome = await pushItem(item.action_type, item.idempotency_key, item.payload, client, targetDb)
+      const fullPayload = await buildSyncPayload(item.action_type, item.payload, targetDb)
+      outcome = await pushItem(item.action_type, item.idempotency_key, fullPayload, client, targetDb)
     } catch (err) {
       outcome = 'failed'
       await markOutboxFailed(item.id, err instanceof Error ? err.message : String(err), false, targetDb)
