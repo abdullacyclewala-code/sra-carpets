@@ -4,6 +4,9 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  // Set VITE_BASE_PATH=/repo-name/ when hosting under a subpath (GitHub Pages).
+  // Defaults to "/" so dev, preview and Vercel root deployments are unaffected.
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [
     react(),
     tailwindcss(),
