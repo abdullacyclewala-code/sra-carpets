@@ -306,6 +306,13 @@ export interface StockTransfer {
   from_location_id: string
   to_location_id: string
   status: 'draft' | 'dispatched' | 'in_transit' | 'received' | 'discrepancy_review' | 'cancelled'
+  /**
+   * How the counter is paying for these goods: 'paid' means settled at the time
+   * (it handed the money over as it took them), 'on_account' means it took them
+   * now and pays as it sells. A counter that pays daily is simply the second
+   * case, settled a little at a time.
+   */
+  payment_status?: 'paid' | 'on_account'
   dispatched_by?: string
   dispatched_at?: string
   received_by?: string
@@ -341,6 +348,12 @@ export interface StockTransferItem {
   shop_cost_total?: number | null
   /** counter_unit_cost × sent quantity — what the counter was charged. */
   counter_total?: number | null
+  /**
+   * How much the counter has already paid against this line. Goods go out on
+   * credit and are paid down as the counter sells, so the balance is
+   * counter_total − paid_total, never guessed.
+   */
+  paid_total?: number | null
 }
 
 export interface StockCount {

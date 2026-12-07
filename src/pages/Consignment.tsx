@@ -7,6 +7,7 @@ import { useAppStore } from '../store/appStore'
 import { dispatchTransfer, receiveTransfer } from '../services/stockOps'
 import { createCustomer } from '../services/catalog'
 import { postSale, recordCustomerCollection } from '../services/sales'
+import { allCounterAccounts, payCounterAccount, type CounterAccount } from '../services/counterAccount'
 import { formatNum } from '../lib/sizeAndUnits'
 import type { Location, StockUnit } from '../types/domain'
 
@@ -75,6 +76,13 @@ export function Consignment() {
       }
     })
   }, [], [])
+
+  // what each counter still owes the shop, straight from the transfers behind it
+  const accounts = useLiveQuery(async () => allCounterAccounts(), [], [] as CounterAccount[])
+  const [payOpen, setPayOpen] = useState<{ counter: Location; account: CounterAccount } | null>(null)
+  const [payAmount, setPayAmount] = useState('')
+  const [payMethod, setPayMethod] = useState<'cash' | 'upi' | 'bank_transfer'>('cash')
+  const [payBusy, setPayBusy] = useState(false)
 
   const counterRows = useMemo(() => {
     return (counters ?? []).map((c) => {
@@ -374,6 +382,34 @@ export function Consignment() {
                 </div>
               </div>
 
+              {(() => {
+                const acc = (accounts ?? []).find((a) => a.location_id === counter.id)
+                if (!acc || acc.charged_total <= 0.004) return null
+                return (
+                  <div className="mt-2.5 rounded-xl bg-black/20 px-3 py-2 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] text-muted leading-none">Owes the shop</div>
+                      <div
+                        className={
+                          'text-[15px] font-bold mono mt-0.5 ' +
+                          (acc.owed > 0.004 ? 'text-warning' : 'text-success')
+                        }
+                      >
+                        {rupee(acc.owed)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[10px] text-muted leading-none">
+                        Paid so far
+                      </div>
+                      <div className="text-[12px] mono text-muted mt-0.5">
+                        {rupee(acc.paid_total)} of {rupee(acc.charged_total)}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+
               {rows.length > 0 ? (
                 <div className="mt-2.5 panel p-2.5 max-h-[132px] overflow-y-auto">
                   {rows.slice(0, 12).map((r) => (
@@ -402,6 +438,22 @@ export function Consignment() {
                 >
                   <IndianRupee size={15} /> Settle up
                 </button>
+                {(() => {
+                  const acc = (accounts ?? []).find((a) => a.location_id === counter.id)
+                  if (!acc || acc.owed <= 0.004) return null
+                  return (
+                    <button
+                      className="btn btn-secondary flex-1 !min-h-0 !py-2.5 text-[13.5px]"
+                      onClick={() => {
+                        setPayOpen({ counter, account: acc })
+                        setPayAmount(String(Math.round(acc.owed)))
+                        setPayMethod('cash')
+                      }}
+                    >
+                      <IndianRupee size={15} /> Counter pays
+                    </button>
+                  )
+                })()}
                 <button
                   className="btn btn-secondary flex-1 !min-h-0 !py-2.5 text-[13.5px]"
                   onClick={() => {
@@ -597,6 +649,114 @@ export function Consignment() {
               >
                 {busy ? 'Saving…' : mode === 'give' ? 'Send goods to counter' : 'Record settlement'}
                 {!busy ? <Check size={17} strokeWidth={2.6} /> : null}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ---- what the counter pays the shop ---- */}
+      {payOpen ? (
+        <div className="fixed inset-0 z-50">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setPayOpen(null)} />
+          <div className="absolute bottom-0 inset-x-0 bg-navy-deep rounded-t-3xl border-t border-line max-h-[88vh] flex flex-col safe-bottom">
+            <div className="flex items-start justify-between px-4 pt-4 pb-2">
+              <div>
+                <div className="text-[10.5px] font-semibold uppercase tracking-wide text-accent">
+                  Pays the shop
+                </div>
+                <div className="text-[17px] font-bold text-ink leading-tight">
+                  {payOpen.counter.name}
+                </div>
+              </div>
+              <button onClick={() => setPayOpen(null)} className="text-muted mt-1" aria-label="Close">
+                <X size={19} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-4 pb-2">
+              <div className="panel p-3 mb-3 space-y-1">
+                <div className="flex justify-between text-[12px]">
+                  <span className="text-muted">Charged for goods</span>
+                  <span className="mono text-ink">{rupee(payOpen.account.charged_total)}</span>
+                </div>
+                <div className="flex justify-between text-[12px]">
+                  <span className="text-muted">Paid so far</span>
+                  <span className="mono text-ink">{rupee(payOpen.account.paid_total)}</span>
+                </div>
+                <div className="flex justify-between text-[13px] font-semibold border-t border-line pt-1">
+                  <span className="text-ink">Still owes</span>
+                  <span className="mono text-warning">{rupee(payOpen.account.owed)}</span>
+                </div>
+              </div>
+
+              <label className="label">Amount paying now</label>
+              <input
+                className="field text-[20px] font-bold text-center"
+                inputMode="decimal"
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value.replace(/[^\d.]/g, ''))}
+              />
+              <div className="flex gap-2 mt-2">
+                {(
+                  [
+                    { key: 'cash', label: 'Cash' },
+                    { key: 'upi', label: 'GPay' },
+                    { key: 'bank_transfer', label: 'Bank' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.key}
+                    onClick={() => setPayMethod(m.key)}
+                    className={clsx(
+                      'flex-1 rounded-xl py-2 text-[12.5px] font-semibold border transition',
+                      payMethod === m.key ? 'bg-accent text-[#14243a] border-accent' : 'bg-panel border-line text-muted'
+                    )}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[11px] text-muted mt-2">
+                The money leaves the counter&apos;s {payMethod === 'upi' ? 'GPay' : payMethod === 'cash' ? 'drawer' : 'bank'} and lands in the shop&apos;s. What it keeps is its own profit.
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-line">
+              <button
+                className="btn btn-primary w-full !min-h-[50px]"
+                disabled={payBusy}
+                onClick={() => {
+                  void (async () => {
+                    if (!staff) return
+                    setPayBusy(true)
+                    try {
+                      const res = await payCounterAccount(
+                        {
+                          location_id: payOpen.counter.id,
+                          amount: Number(payAmount) || 0,
+                          method: payMethod,
+                        },
+                        staff
+                      )
+                      toast(
+                        'success',
+                        res.owedAfter > 0.004
+                          ? `${rupee(res.paid)} recorded. ${payOpen.counter.name} still owes ${rupee(res.owedAfter)}.`
+                          : `${rupee(res.paid)} recorded. ${payOpen.counter.name} has now paid for all its goods.`
+                      )
+                      setPayOpen(null)
+                      setPayAmount('')
+                    } catch (err) {
+                      toast('error', err instanceof Error ? err.message : 'Could not record this payment.')
+                    } finally {
+                      setPayBusy(false)
+                    }
+                  })()
+                }}
+              >
+                {payBusy ? 'Saving…' : 'Record payment'}
+                {!payBusy ? <Check size={17} strokeWidth={2.6} /> : null}
               </button>
             </div>
           </div>
