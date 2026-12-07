@@ -31,6 +31,7 @@ interface Row {
   unit: StockUnit
   retail: number
   wholesale: number
+  cost: number
   stock: number
 }
 
@@ -60,11 +61,12 @@ export function Inventory() {
   const categories = useLiveQuery(() => db.categories.filter((c) => c.is_active).toArray(), [], [])
 
   const rows = useLiveQuery(async () => {
-    const [products, variants, prices, balances] = await Promise.all([
+    const [products, variants, prices, balances, lots] = await Promise.all([
       db.products.filter((p) => p.is_active).toArray(),
       db.product_variants.filter((v) => v.is_active).toArray(),
       db.product_prices.toArray(),
       db.stock_balances.toArray(),
+      db.stock_lots.toArray(),
     ])
 
     const priceMap = new Map<string, number>()
@@ -76,6 +78,19 @@ export function Inventory() {
 
     const pMap = new Map(products.map((p) => [p.id, p]))
     const holder = location ? `loc:${location.id}` : null
+
+    // cost of what is still on the shelf: remaining qty x landed (or plain) unit cost
+    const costMap = new Map<string, { value: number; qty: number }>()
+    for (const lot of lots) {
+      if (holder && lot.holder_key !== holder) continue
+      const left = lot.remaining_qty ?? 0
+      if (left <= 0) continue
+      const unit = lot.landed_unit_cost ?? lot.unit_cost ?? 0
+      const cur = costMap.get(lot.variant_id) ?? { value: 0, qty: 0 }
+      cur.value += left * unit
+      cur.qty += left
+      costMap.set(lot.variant_id, cur)
+    }
 
     return variants
       .map((v): Row => {
@@ -90,6 +105,11 @@ export function Inventory() {
           unit: v.default_sale_unit,
           retail: priceMap.get(`${v.id}:retail`) ?? v.retail_price ?? 0,
           wholesale: priceMap.get(`${v.id}:wholesale`) ?? v.wholesale_price ?? 0,
+          cost: (() => {
+            const c = costMap.get(v.id)
+            if (c && c.qty > 0) return c.value / c.qty
+            return v.net_rate_reference ?? 0
+          })(),
           stock: balance?.sellable_qty ?? 0,
         }
       })
@@ -111,8 +131,9 @@ export function Inventory() {
     const all = rows ?? []
     const pieces = all.reduce((s, r) => s + r.stock, 0)
     const value = all.reduce((s, r) => s + r.stock * (r.retail || 0), 0)
+    const costValue = all.reduce((s, r) => s + r.stock * (r.cost || 0), 0)
     const low = all.filter((r) => r.stock <= 0).length
-    return { count: all.length, pieces, value, low }
+    return { count: all.length, pieces, value, costValue, margin: value - costValue, low }
   }, [rows])
 
   async function addStock() {
@@ -247,6 +268,30 @@ export function Inventory() {
         </div>
       </div>
 
+      {isOwner ? (
+        <div className="card px-3 py-2.5 mb-3">
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <div className="text-[10.5px] text-muted leading-none">Cost of stock</div>
+              <div className="text-[15px] font-bold text-ink mono mt-1">{rupee(summary.costValue)}</div>
+              <div className="text-[9.5px] text-muted mt-0.5">what you paid</div>
+            </div>
+            <div>
+              <div className="text-[10.5px] text-muted leading-none">Retail value</div>
+              <div className="text-[15px] font-bold text-accent mono mt-1">{rupee(summary.value)}</div>
+              <div className="text-[9.5px] text-muted mt-0.5">what it sells for</div>
+            </div>
+            <div>
+              <div className="text-[10.5px] text-muted leading-none">Profit in stock</div>
+              <div className={clsx('text-[15px] font-bold mono mt-1', summary.margin >= 0 ? 'text-success' : 'text-danger')}>
+                {rupee(summary.margin)}
+              </div>
+              <div className="text-[9.5px] text-muted mt-0.5">if all sold</div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="relative mb-3">
         <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
         <input
@@ -293,11 +338,18 @@ export function Inventory() {
                   {r.name}
                   {r.size ? <span className="text-muted font-normal"> · {r.size}</span> : null}
                 </div>
-                <div className="text-[11.5px] text-muted mt-0.5 flex items-center gap-2">
-                  <span className="mono">{rupee(r.retail)}</span>
-                  <span className="text-muted/50">·</span>
-                  <span>{r.sku}</span>
+                <div className="text-[11.5px] mt-0.5 flex items-center gap-2 flex-wrap">
+                  <span className="text-muted">Sells</span>
+                  <span className="mono font-semibold text-accent">{rupee(r.retail)}</span>
+                  {isOwner ? (
+                    <>
+                      <span className="text-muted/50">·</span>
+                      <span className="text-muted">Cost</span>
+                      <span className="mono text-ink">{r.cost > 0 ? rupee(r.cost) : '—'}</span>
+                    </>
+                  ) : null}
                 </div>
+                <div className="text-[10px] text-muted mt-0.5 mono">{r.sku}</div>
               </div>
               <div className="text-right shrink-0">
                 <div

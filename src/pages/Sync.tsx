@@ -7,6 +7,7 @@ import { isCloudConfigured, supabaseConfig, connectionReason, isDeviceOnline } f
 import { runSync } from '../services/syncEngine'
 import { exportBackup, downloadBackup, restoreBackup } from '../services/backup'
 import { CloudSignIn } from '../components/CloudSignIn'
+import { eraseDevice, localFootprint, pendingCount } from '../services/deviceReset'
 
 type Tab = 'outbox' | 'conflicts' | 'device' | 'recovery'
 
@@ -311,6 +312,97 @@ function Recovery() {
         <ErrorNote message={error} />
         {result ? <div className="mt-2 text-[12px] text-success">{result}</div> : null}
       </Card>
+
+      <ErasePhone />
     </div>
+  )
+}
+
+/**
+ * Start this phone again from nothing.
+ * The cloud is untouched - after erasing, sign in and sync to pull the real book back down.
+ */
+function ErasePhone() {
+  const toast = useAppStore((s) => s.toast)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [confirmWord, setConfirmWord] = useState('')
+  const [keepAuth, setKeepAuth] = useState(true)
+  const footprint = useLiveQuery(() => localFootprint(), [], [])
+  const pending = useLiveQuery(() => pendingCount(), [], 0)
+  const totalRows = (footprint ?? []).filter((f) => f.label !== 'Waiting to send').reduce((s, f) => s + f.count, 0)
+
+  async function doErase() {
+    setBusy(true)
+    try {
+      const res = await eraseDevice(undefined, { keepCloudSignIn: keepAuth })
+      toast(
+        'success',
+        `This phone is empty now${res.pendingDiscarded ? ` - ${res.pendingDiscarded} unsent change(s) discarded` : ''}. Sign in and sync to bring the real book back.`
+      )
+      window.location.reload()
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not erase this phone.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="text-[13px] font-bold text-danger mb-2">Start this phone again</h2>
+      <p className="text-[12px] text-muted mb-3">
+        Erases everything on <b>this phone only</b> - products, stock, bills, parties, the waiting queue, everything. The cloud is not
+        touched. Afterwards, sign in and tap Sync to download the real book again.
+      </p>
+      {pending > 0 ? (
+        <div className="mb-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger">
+          <b>{pending}</b> change{pending === 1 ? '' : 's'} on this phone {pending === 1 ? 'has' : 'have'} not been sent yet. They will
+          be thrown away and will not reach the cloud.
+        </div>
+      ) : null}
+
+      {!open ? (
+        <button className="btn btn-secondary !text-danger !border-danger/40" onClick={() => setOpen(true)}>
+          Erase this phone
+        </button>
+      ) : (
+        <div className="rounded-xl border border-danger/40 p-3">
+          <div className="text-[12px] text-ink mb-2">
+            This phone holds <b>{totalRows}</b> records. Type <b className="mono">ERASE</b> to confirm.
+          </div>
+          <ul className="text-[11.5px] text-muted mb-2 space-y-0.5">
+            {(footprint ?? []).map((f) => (
+              <li key={f.label} className="flex justify-between">
+                <span>{f.label}</span>
+                <span className="mono">{f.count}</span>
+              </li>
+            ))}
+          </ul>
+          <input
+            className="field mb-2"
+            placeholder="ERASE"
+            value={confirmWord}
+            onChange={(e) => setConfirmWord(e.target.value.toUpperCase())}
+            disabled={busy}
+          />
+          <label className="flex items-center gap-2 text-[12px] text-muted mb-3">
+            <input type="checkbox" checked={keepAuth} onChange={(e) => setKeepAuth(e.target.checked)} disabled={busy} />
+            Keep me signed in to the cloud
+          </label>
+          <div className="flex gap-2">
+            <button className="btn btn-secondary flex-1" onClick={() => { setOpen(false); setConfirmWord('') }} disabled={busy}>
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary flex-1 !bg-danger !text-white"
+              disabled={busy || confirmWord !== 'ERASE'}
+              onClick={() => void doErase()}
+            >
+              {busy ? 'Erasing...' : 'Erase now'}
+            </button>
+          </div>
+        </div>
+      )}
+    </Card>
   )
 }
