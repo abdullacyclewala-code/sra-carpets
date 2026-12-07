@@ -433,7 +433,17 @@ export async function dispatchTransfer(
         targetDb
       )
 
-      const counterCost = item.counter_unit_cost ?? null
+      // A return is goods going back to the shop: the counter is not being
+      // charged afresh, it is being let off what it owed. Pricing it again
+      // would book the shop's margin a second time, so returns never carry a
+      // counter price.
+      const goingBackToShop = from.location.location_type === 'counter' && to.location_type !== 'counter'
+      if (goingBackToShop && item.counter_unit_cost !== null && item.counter_unit_cost !== undefined) {
+        throw new BusinessRuleError(
+          'Goods going back to the shop are not priced again — the counter is simply no longer charged for them.'
+        )
+      }
+      const counterCost = goingBackToShop ? null : (item.counter_unit_cost ?? null)
       if (counterCost !== null && counterCost < 0) {
         throw new BusinessRuleError('The counter price cannot be negative.')
       }
@@ -587,6 +597,7 @@ export async function receiveTransfer(
     const now = nowISO()
     const device = await getDeviceCode(targetDb)
     const items = await targetDb.stock_transfer_items.where('transfer_id').equals(transfer.id).toArray()
+    const from = await targetDb.locations.get(transfer.from_location_id)
     let discrepancy = false
 
     for (const item of items) {
@@ -705,6 +716,59 @@ export async function receiveTransfer(
       discrepancy_notes: input.discrepancy_notes,
     }
     await targetDb.stock_transfers.put(updated)
+
+    // Goods coming back from a counter: the shop's margin on them was booked
+    // when they left, so it must be withdrawn now, or the shop would keep a
+    // profit on stock it has back on its own shelf.
+    if (from && from.location_type === 'counter' && to.location_type !== 'counter') {
+      // what these goods were charged at when they left this counter
+      const sentOut = await targetDb.stock_transfers
+        .where('to_location_id')
+        .equals(from.id)
+        .toArray()
+      const pricedLines = new Map<string, { unit: number; unitMargin: number }>()
+      for (const t of sentOut) {
+        if (t.status === 'cancelled' || t.status === 'draft') continue
+        const lines = await targetDb.stock_transfer_items.where('transfer_id').equals(t.id).toArray()
+        for (const l of lines) {
+          if (l.counter_unit_cost === null || l.counter_unit_cost === undefined) continue
+          if (!(l.sent_qty > 0.0005)) continue
+          if (pricedLines.has(l.variant_id)) continue
+          pricedLines.set(l.variant_id, {
+            unit: l.counter_unit_cost,
+            unitMargin: money(l.counter_unit_cost - (l.shop_cost_total ?? 0) / l.sent_qty),
+          })
+        }
+      }
+      for (const item of items) {
+        const price = pricedLines.get(item.variant_id)
+        if (!price) continue
+        const received = Math.min(item.received_qty ?? item.sent_qty, item.sent_qty)
+        if (!(received > 0.0005)) continue
+        const back = money(price.unitMargin * received)
+        if (Math.abs(back) <= 0.004) continue
+        const invLine =
+          back > 0
+            ? { account_id: SYSTEM_IDS.ACC_INVENTORY, credit: back, memo: 'Goods back at the shop cost price' }
+            : { account_id: SYSTEM_IDS.ACC_INVENTORY, debit: money(-back), memo: 'Goods back at the shop cost price' }
+        const marginLine =
+          back > 0
+            ? { account_id: SYSTEM_IDS.ACC_COUNTER_MARGIN, debit: back, memo: 'Margin withdrawn — goods returned by the counter' }
+            : { account_id: SYSTEM_IDS.ACC_COUNTER_MARGIN, credit: money(-back), memo: 'Loss withdrawn — goods returned by the counter' }
+        await postJournal(
+          {
+            reference_type: 'counter_return',
+            reference_id: transfer.id,
+            location_id: to.id,
+            description: `Goods came back from ${from.name}`,
+            created_by: actor.id,
+            lines: [invLine, marginLine],
+          },
+          targetDb
+        )
+      }
+    }
+
     await writeAudit(
       {
         action: discrepancy ? 'transfer.received_with_discrepancy' : 'transfer.received',

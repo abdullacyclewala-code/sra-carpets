@@ -29,10 +29,14 @@ export interface CounterAccount {
   counter_name: string
   /** charged for goods still not paid for */
   owed: number
-  /** ever charged for goods handed over */
+  /** charged for goods it still holds (returns taken off) */
   charged_total: number
+  /** everything ever priced onto it, before returns */
+  charged_sent_total: number
   /** ever paid back */
   paid_total: number
+  /** the shop's own profit on goods still with the counter — withdrawn on returns */
+  shop_margin: number
   /** goods given but not a single rupee paid against them yet */
   unpaid_lines: number
 }
@@ -41,12 +45,40 @@ export interface CounterAccount {
 async function counterTransferLines(
   locationId: string,
   targetDb: SraCarpetsDatabase
-): Promise<Array<{ transfer: StockTransfer; line: StockTransferItem }>> {
+): Promise<Array<{ transfer: StockTransfer; line: StockTransferItem; returnedQty: number }>> {
   const transfers = await targetDb.stock_transfers
     .where('to_location_id')
     .equals(locationId)
     .toArray()
-  const rows: Array<{ transfer: StockTransfer; line: StockTransferItem }> = []
+
+  // goods this counter sent back to the shop, waiting to be signed for back home.
+  // A returned piece is not the counter's to pay for any more.
+  const outbound = await targetDb.stock_transfers
+    .where('from_location_id')
+    .equals(locationId)
+    .toArray()
+  const backToShop = outbound.filter(
+    (t) =>
+      t.status !== 'cancelled' &&
+      t.status !== 'draft' &&
+      (t.status === 'in_transit' || t.status === 'received' || t.status === 'discrepancy_review')
+  )
+  const returnedByVariant = new Map<string, number>()
+  for (const t of backToShop) {
+    const lines = await targetDb.stock_transfer_items
+      .where('transfer_id')
+      .equals(t.id)
+      .toArray()
+    for (const l of lines) {
+      const qty = l.received_qty ?? l.sent_qty
+      if (!(qty > 0.0005)) continue
+      // only returns of the same goods the shop had charged for
+      if (l.counter_unit_cost !== null && l.counter_unit_cost !== undefined) continue
+      returnedByVariant.set(l.variant_id, money((returnedByVariant.get(l.variant_id) ?? 0) + qty))
+    }
+  }
+
+  const rows: Array<{ transfer: StockTransfer; line: StockTransferItem; returnedQty: number }> = []
   for (const transfer of transfers) {
     if (transfer.status === 'cancelled' || transfer.status === 'draft') continue
     const lines = await targetDb.stock_transfer_items
@@ -57,7 +89,15 @@ async function counterTransferLines(
       // only lines the owner actually priced for the counter are a debt;
       // goods moved between two of the owner's own shelves are not
       if (line.counter_unit_cost === null || line.counter_unit_cost === undefined) continue
-      rows.push({ transfer, line })
+      const back = returnedByVariant.get(line.variant_id) ?? 0
+      if (back > 0.0005) {
+        // settle this line's own share of the return, oldest lines first
+        const share = Math.min(back, line.sent_qty)
+        returnedByVariant.set(line.variant_id, money(back - share))
+        rows.push({ transfer, line, returnedQty: share })
+      } else {
+        rows.push({ transfer, line, returnedQty: 0 })
+      }
     }
   }
   return rows
@@ -65,6 +105,19 @@ async function counterTransferLines(
 
 function lineTotal(line: StockTransferItem): number {
   return money(line.counter_total ?? money((line.counter_unit_cost ?? 0) * line.sent_qty))
+}
+
+/**
+ * How much of a line the counter is still answerable for.
+ *
+ * Goods the shop charged it for, less goods it handed back. Part of an unpaid
+ * line can go back — 10 pieces charged, 3 returned, 7 sold — so the return
+ * share is worked out against the line's own weight, whether or not the return
+ * transfer carried a price of its own.
+ */
+function openQtyOf(line: StockTransferItem, returnedQty: number): number {
+  if (!(returnedQty > 0.0005)) return line.sent_qty
+  return Math.max(0, line.sent_qty - returnedQty)
 }
 
 /** How much one counter owes right now, and how much it has ever paid. */
@@ -78,19 +131,32 @@ export async function counterAccount(
   let charged = 0
   let paid = 0
   let unpaidLines = 0
-  for (const { line } of rows) {
+  let chargedTotalSent = 0
+  let shopMargin = 0
+  for (const { line, returnedQty } of rows) {
     const total = lineTotal(line)
-    const linePaid = money(Math.min(line.paid_total ?? 0, total))
-    charged = money(charged + total)
+    const unit = line.counter_unit_cost ?? 0
+    // the bit still with the counter is what it still owes for
+    const openQty = openQtyOf(line, returnedQty)
+    const openTotal = money(unit * openQty)
+    if (line.sent_qty > 0.0005) {
+      const unitShopCost = money((line.shop_cost_total ?? 0) / line.sent_qty)
+      shopMargin = money(shopMargin + money(unit - unitShopCost) * openQty)
+    }
+    const linePaid = money(Math.min(line.paid_total ?? 0, openTotal))
+    charged = money(charged + openTotal)
     paid = money(paid + linePaid)
-    if (linePaid + 0.004 < total) unpaidLines++
+    if (linePaid + 0.004 < openTotal) unpaidLines++
+    chargedTotalSent = money(chargedTotalSent + total)
   }
   return {
     location_id: locationId,
     counter_name: counter.name,
     owed: money(charged - paid),
     charged_total: charged,
+    charged_sent_total: chargedTotalSent,
     paid_total: paid,
+    shop_margin: money(shopMargin),
     unpaid_lines: unpaidLines,
   }
 }
@@ -174,11 +240,11 @@ export async function payCounterAccount(
         : 1
     )
     let remaining = money(input.amount)
-    for (const { line } of rows) {
+    for (const { line, returnedQty } of rows) {
       if (remaining <= 0.004) break
-      const total = lineTotal(line)
-      const alreadyPaid = money(Math.min(line.paid_total ?? 0, total))
-      const dueOnLine = money(total - alreadyPaid)
+      const openTotal = money((line.counter_unit_cost ?? 0) * openQtyOf(line, returnedQty))
+      const alreadyPaid = money(Math.min(line.paid_total ?? 0, openTotal))
+      const dueOnLine = money(openTotal - alreadyPaid)
       if (dueOnLine <= 0.004) continue
       const take = money(Math.min(dueOnLine, remaining))
       await targetDb.stock_transfer_items.put({

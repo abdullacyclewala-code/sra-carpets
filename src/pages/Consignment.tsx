@@ -73,9 +73,25 @@ export function Consignment() {
         name: p?.name ?? 'Product',
         size: v?.size_display ?? '',
         retail: v?.retail_price ?? 0,
+        // what this place was charged — its own cost, not the shop's and not retail
+        cost: 0,
       }
     })
   }, [], [])
+
+  // the price each counter was charged, taken from the lots it holds
+  const chargedCost = useLiveQuery(async () => {
+    const lots = await db.stock_lots.toArray()
+    const map = new Map<string, number>()
+    for (const lot of lots) {
+      if (lot.remaining_qty <= 0.0005) continue
+      if (lot.unit_cost === null || lot.unit_cost === undefined) continue
+      const key = `${lot.holder_key}|${lot.variant_id}`
+      const prev = map.get(key)
+      map.set(key, prev === undefined ? lot.unit_cost : Math.max(prev, lot.unit_cost))
+    }
+    return map
+  }, [], new Map<string, number>())
 
   // what each counter still owes the shop, straight from the transfers behind it
   const accounts = useLiveQuery(async () => allCounterAccounts(), [], [] as CounterAccount[])
@@ -89,10 +105,18 @@ export function Consignment() {
       const rows = (stockByHolder ?? []).filter(
         (s) => s.qty > 0.0005 && (s.holder_key === `loc:${c.id}` || s.holder_key.includes(c.id))
       )
-      const value = rows.reduce((sum, r) => sum + (r.qty + r.in_transit) * (r.retail || 0), 0)
-      return { counter: c, rows, value }
+      // Two different questions, never mixed into one figure:
+      //   what the goods cost this counter (the price the shop charged) — the debt
+      //   what they are expected to sell for — the retail value
+      const priced = rows.map((r) => ({
+        ...r,
+        cost: chargedCost?.get(`${r.holder_key}|${r.variant_id}`) ?? r.cost ?? 0,
+      }))
+      const costAtCounter = priced.reduce((sum, r) => sum + (r.qty + r.in_transit) * (r.cost || 0), 0)
+      const retail = priced.reduce((sum, r) => sum + (r.qty + r.in_transit) * (r.retail || 0), 0)
+      return { counter: c, rows: priced, costAtCounter, retail }
     })
-  }, [counters, stockByHolder])
+  }, [counters, stockByHolder, chargedCost])
 
   // ---------- give stock ----------
   const shopStock = useLiveQuery(async () => {
@@ -361,7 +385,7 @@ export function Consignment() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {counterRows.map(({ counter, rows, value }) => (
+          {counterRows.map(({ counter, rows, costAtCounter, retail }) => (
             <div key={counter.id} className="card p-3.5">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
@@ -377,8 +401,12 @@ export function Consignment() {
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-[10px] text-muted leading-none">Retail value</div>
-                  <div className="text-[15px] font-bold text-ink mono">{rupee(value)}</div>
+                  <div className="text-[10px] text-muted leading-none">
+                    Cost to the counter
+                  </div>
+                  <div className="text-[15px] font-bold text-ink mono">{rupee(costAtCounter)}</div>
+                  <div className="text-[10px] text-muted leading-none mt-1">Should sell for</div>
+                  <div className="text-[11.5px] mono text-muted">{rupee(retail)}</div>
                 </div>
               </div>
 
@@ -418,8 +446,14 @@ export function Consignment() {
                         {r.name}
                         {r.size ? ` · ${r.size}` : ''}
                       </span>
-                      <span className="mono text-ink shrink-0">
+                      <span className="mono text-ink shrink-0 whitespace-nowrap">
                         {formatNum(r.qty)} {r.unit}
+                        {r.cost > 0 ? (
+                          <span className="text-muted"> @ {rupee(r.cost)}</span>
+                        ) : null}
+                        {r.retail > 0 && r.retail !== r.cost ? (
+                          <span className="text-muted"> → {rupee(r.retail)}</span>
+                        ) : null}
                       </span>
                     </div>
                   ))}
