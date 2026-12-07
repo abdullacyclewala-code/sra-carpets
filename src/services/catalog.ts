@@ -2,6 +2,7 @@ import type { SraCarpetsDatabase } from '../db/dexie'
 import { db } from '../db/dexie'
 import { uuid, nowISO, todayISODate } from '../lib/ids'
 import { writeAudit, enqueueOutbox } from './audit'
+import Decimal from 'decimal.js'
 import { BusinessRuleError } from '../lib/errors'
 import type {
   Category,
@@ -29,6 +30,9 @@ export interface VariantInput {
   allowed_sale_units?: StockUnit[]
   wholesale_price?: number | null
   retail_price?: number | null
+  /** e.g. 88 for "₹88 a square foot"; the piece price is derived from it */
+  retail_rate_per_sqft?: number | null
+  wholesale_rate_per_sqft?: number | null
   net_rate_reference?: number | null
   reorder_threshold?: number
   barcode?: string
@@ -50,6 +54,25 @@ function numberOrNull(v: number | null | undefined): number | null {
   if (v === null || v === undefined || Number.isNaN(v)) return null
   if (v < 0) throw new BusinessRuleError('Prices cannot be negative.')
   return money(v)
+}
+
+/**
+ * The whole retail price for one piece.
+ *
+ * If the owner quoted a rate per square foot, the piece price is that rate
+ * times the carpet's area — ₹88/sqft on a 3×5 becomes ₹1,320 — unless they also
+ * typed an explicit piece price, which wins because it is the more specific
+ * instruction.
+ */
+function priceFor(v: VariantInput): number | null {
+  const typed = numberOrNull(v.retail_price)
+  const rate = numberOrNull(v.retail_rate_per_sqft)
+  if (typed !== null) return typed
+  if (rate === null) return null
+  const parsed = v.size_input ? parseSizeExpression(v.size_input) : null
+  const area = parsed?.valid ? (parsed.areaSqft ?? null) : null
+  if (!area || area <= 0) return null
+  return new Decimal(rate).times(area).toDecimalPlaces(2).toNumber()
 }
 
 /**
@@ -99,7 +122,17 @@ export async function createProduct(
       const v = input.variants[i]
       if (!v.base_unit) throw new BusinessRuleError('Choose a base stock unit for every size.')
       if (!v.default_sale_unit) throw new BusinessRuleError('Choose a default sale unit for every size.')
-      const allowed = v.allowed_sale_units?.length ? Array.from(new Set(v.allowed_sale_units)) : [v.default_sale_unit]
+      const allowedBase = v.allowed_sale_units?.length
+        ? Array.from(new Set(v.allowed_sale_units))
+        : [v.default_sale_unit]
+      // A carpet quoted at ₹88 a square foot is sold both ways: the whole
+      // piece, or cut to the customer's size by the square foot. Allow both so
+      // the bill can follow the customer instead of refusing them.
+      const quotesByArea =
+        (v.retail_rate_per_sqft ?? 0) > 0 || (v.wholesale_rate_per_sqft ?? 0) > 0
+      const allowed = quotesByArea
+        ? Array.from(new Set([...allowedBase, 'sqft' as StockUnit]))
+        : allowedBase
 
       const shape = v.shape ?? (input.track_rolls ? 'runner' : 'rectangle')
       const parsed = parseSizeExpression(v.size_input ?? '', shape, 'ft', v.manual_area_sqft)
@@ -127,7 +160,9 @@ export async function createProduct(
         barcode: v.barcode?.trim() || undefined,
         net_rate_reference: numberOrNull(v.net_rate_reference),
         wholesale_price: numberOrNull(v.wholesale_price),
-        retail_price: numberOrNull(v.retail_price),
+        retail_price: priceFor(v),
+        wholesale_rate_per_sqft: numberOrNull(v.wholesale_rate_per_sqft),
+        retail_rate_per_sqft: numberOrNull(v.retail_rate_per_sqft),
         reorder_threshold: v.reorder_threshold ?? 0,
         is_active: true,
         created_at: now,

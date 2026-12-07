@@ -292,6 +292,21 @@ export async function recordCashHandover(
         })
     )
     if (fromAccount !== toAccount) {
+      // the shop's drawer must physically receive it too: the drawer balance
+      // is built from cash movements, so a journal alone would leave the two
+      // figures disagreeing
+      await targetDb.cash_movements.put(
+        recordCashMovement({
+          cash_session_id: null,
+          location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+          account_id: toAccount,
+          direction: 'in',
+          amount: handover.amount,
+          movement_reason: 'handover',
+          reference_id: handover.id,
+          created_by: actor.id,
+        })
+      )
       await postJournal(
         {
           reference_type: 'cash_handover',
@@ -351,4 +366,140 @@ export async function nextCashSessionLabel(locationId: string, targetDb: SraCarp
   const number = await nextDocumentNumber('PAY', prefix, targetDb)
   void locationId
   return number
+}
+
+export interface CounterDayPaymentInput {
+  location_id: string
+  cash_session_id?: string | null
+  cash_amount?: number
+  upi_amount?: number
+  notes?: string
+}
+
+/**
+ * What a counter hands the shop at the end of the day.
+ *
+ * A counter takes goods from the shop and sells them; at night it gives the
+ * day's takings back. Both kinds of money have to move home — cash in the
+ * drawer and GPay in the account — and neither may be left sitting at the
+ * counter pretending it belongs there. Each leg posts its own balanced entry,
+ * so the shop's cash and GPay figures stay true.
+ */
+export async function recordCounterDayPayment(
+  input: CounterDayPaymentInput,
+  actor: StaffMember,
+  targetDb: SraCarpetsDatabase = db
+): Promise<{ cash: number; upi: number }> {
+  const cash = money(input.cash_amount ?? 0)
+  const upi = money(input.upi_amount ?? 0)
+  if (cash < 0 || upi < 0) {
+    throw new BusinessRuleError('A day payment cannot be negative.')
+  }
+  if (cash + upi <= 0.004) {
+    throw new BusinessRuleError('Enter how much the counter is paying — cash, GPay, or both.')
+  }
+  return targetDb.transaction('rw', targetDb.tables, async () => {
+    const counter = await targetDb.locations.get(input.location_id)
+    if (!counter) throw new BusinessRuleError('Counter not found.', 'NOT_FOUND')
+    if (counter.location_type !== 'counter') {
+      throw new BusinessRuleError('Pick a counter — the shop does not pay itself.', 'VALIDATION')
+    }
+    const now = nowISO()
+    const fromCash = await resolveCashAccount(input.location_id, targetDb)
+    const fromUpi = await resolveUpiAccount(input.location_id, targetDb)
+
+    // the counter cannot hand over cash it does not have; that would leave a
+    // negative drawer and a figure nobody can reconcile
+    if (cash > 0.004) {
+      const held = await cashDrawerBalance(input.location_id, targetDb)
+      if (cash > held + 0.004) {
+        throw new BusinessRuleError(
+          `${counter.name} holds ₹${held.toFixed(2)} in cash but you are recording a payment of ` +
+            `₹${cash.toFixed(2)}. Check the figure, or record a GPay payment instead.`
+        )
+      }
+    }
+
+    if (cash > 0.004) {
+      const id = uuid()
+      await targetDb.cash_handovers.put({
+        id,
+        cash_session_id: input.cash_session_id ?? null,
+        from_location_id: input.location_id,
+        from_staff_id: actor.id,
+        amount: cash,
+        notes: input.notes ?? 'Day payment to shop',
+        handed_over_at: now,
+      })
+      await targetDb.cash_movements.put(
+        recordCashMovement({
+          cash_session_id: input.cash_session_id ?? null,
+          location_id: input.location_id,
+          account_id: fromCash,
+          direction: 'out',
+          amount: cash,
+          movement_reason: 'handover',
+          reference_id: id,
+          created_by: actor.id,
+        })
+      )
+      await targetDb.cash_movements.put(
+        recordCashMovement({
+          cash_session_id: null,
+          location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+          account_id: SYSTEM_IDS.ACC_CASH_MAIN,
+          direction: 'in',
+          amount: cash,
+          movement_reason: 'handover',
+          reference_id: id,
+          created_by: actor.id,
+        })
+      )
+      await postJournal(
+        {
+          reference_type: 'counter_day_payment',
+          reference_id: id,
+          location_id: input.location_id,
+          description: `Cash paid to shop by ${counter.name}`,
+          created_by: actor.id,
+          lines: [
+            { account_id: SYSTEM_IDS.ACC_CASH_MAIN, debit: cash, memo: 'Shop cash drawer' },
+            { account_id: fromCash, credit: cash, memo: `${counter.name} cash drawer` },
+          ],
+        },
+        targetDb
+      )
+    }
+
+    if (upi > 0.004) {
+      const id = uuid()
+      await postJournal(
+        {
+          reference_type: 'counter_day_payment',
+          reference_id: id,
+          location_id: input.location_id,
+          description: `GPay paid to shop by ${counter.name}`,
+          created_by: actor.id,
+          lines: [
+            { account_id: SYSTEM_IDS.ACC_UPI_MAIN, debit: upi, memo: 'Shop GPay account' },
+            { account_id: fromUpi, credit: upi, memo: `${counter.name} GPay` },
+          ],
+        },
+        targetDb
+      )
+    }
+
+    await writeAudit(
+      {
+        action: 'cash.counter_day_payment',
+        entityType: 'location',
+        entityId: input.location_id,
+        locationId: input.location_id,
+        actor,
+        newValues: { cash, upi, notes: input.notes },
+      },
+      targetDb
+    )
+    return { cash, upi }
+  })
 }

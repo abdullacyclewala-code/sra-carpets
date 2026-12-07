@@ -6,7 +6,7 @@ import { useAppStore } from '../store/appStore'
 import { PageHeader, Card, Badge, Money, EmptyState, ErrorNote, Tabs, Stat } from '../components/ui'
 import { formatNum, money } from '../lib/sizeAndUnits'
 import { recordExpense, createExpenseCategory } from '../services/expenses'
-import { openCashSession, closeCashSession, recordCashHandover, computeSessionSummary, cashDrawerBalance } from '../services/cash'
+import { openCashSession, closeCashSession, recordCashHandover, computeSessionSummary, cashDrawerBalance, recordCounterDayPayment } from '../services/cash'
 import { accountBalances, trialBalanceTotals } from '../services/journal'
 import { cashFlow, todayRange, monthRange } from '../services/reports'
 
@@ -38,7 +38,16 @@ export function MoneyPage() {
       {tab === 'overview' ? <Overview /> : null}
       {tab === 'expenses' ? <Expenses /> : null}
       {tab === 'cash' ? <CashSessions /> : null}
-      {tab === 'ledger' ? <Ledger isOwner={isOwner} /> : null}
+      {tab === 'ledger' ? (
+        isOwner ? (
+          <Ledger isOwner={isOwner} />
+        ) : (
+          <EmptyState
+            title="Owner only"
+            body="The account list shows cost of goods and profit, so it stays with the owner."
+          />
+        )
+      ) : null}
       {tab === 'journals' && isOwner ? <Journals /> : null}
     </div>
   )
@@ -548,6 +557,8 @@ function CashSessions() {
           )}
         </Card>
 
+        <CounterDayPaymentCard />
+
         <Card padded={false} className="lg:col-span-2">
           <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Closed sessions</div>
           {history.length === 0 ? (
@@ -611,6 +622,122 @@ function CashSessions() {
         <div className="text-[11px] text-muted">You can open and close your own session and record handovers. Owner-only reports are in Reports.</div>
       )}
     </div>
+  )
+}
+
+/**
+ * What a counter pays the shop at night.
+ *
+ * A counter takes the shop's goods and hands back the day's takings. Both kinds
+ * of money matter: cash out of the counter's drawer and GPay out of its account,
+ * so the shop's own figures stay true and nothing is left sitting at a counter.
+ */
+function CounterDayPaymentCard() {
+  const staff = useAppStore((s) => s.currentStaff)!
+  const toast = useAppStore((s) => s.toast)
+  const [counterId, setCounterId] = useState('')
+  const [cash, setCash] = useState('')
+  const [upi, setUpi] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const counters = useLiveQuery(
+    async () => db.locations.filter((l) => l.is_active && l.location_type === 'counter').toArray(),
+    [],
+    []
+  )
+  const held = useLiveQuery(
+    async () => (counterId ? cashDrawerBalance(counterId) : 0),
+    [counterId],
+    0
+  )
+  const chosen = counters.find((c) => c.id === counterId)
+
+  return (
+    <Card>
+      <div className="text-[13px] font-bold text-ink mb-1">Counter pays the shop</div>
+      <div className="text-[11.5px] text-muted mb-3">
+        At closing, record what the counter is giving back — cash, GPay, or both.
+      </div>
+      {counters.length === 0 ? (
+        <div className="text-[12px] text-muted">No counters set up yet.</div>
+      ) : (
+        <div className="space-y-2">
+          <div>
+            <label className="label">Counter</label>
+            <select className="field" value={counterId} onChange={(e) => setCounterId(e.target.value)}>
+              <option value="">Choose…</option>
+              {counters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {chosen ? (
+            <div className="text-[11.5px] text-muted">
+              Holds <span className="text-ink font-semibold">₹{formatNum(held ?? 0)}</span> in cash right now.
+            </div>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="label">Cash given</label>
+              <input
+                className="field"
+                type="number"
+                min={0}
+                step="any"
+                value={cash}
+                onChange={(e) => setCash(e.target.value)}
+                placeholder="0"
+              />
+            </div>
+            <div>
+              <label className="label">GPay given</label>
+              <input
+                className="field"
+                type="number"
+                min={0}
+                step="any"
+                value={upi}
+                onChange={(e) => setUpi(e.target.value)}
+                placeholder="0"
+              />
+            </div>
+          </div>
+          <button
+            className="btn btn-primary w-full"
+            disabled={busy || !counterId}
+            onClick={() => {
+              void (async () => {
+                setBusy(true)
+                try {
+                  const res = await recordCounterDayPayment(
+                    {
+                      location_id: counterId,
+                      cash_amount: Number(cash) || 0,
+                      upi_amount: Number(upi) || 0,
+                    },
+                    staff
+                  )
+                  toast(
+                    'success',
+                    `Recorded: ₹${formatNum(res.cash)} cash and ₹${formatNum(res.upi)} GPay from ${chosen?.name ?? 'the counter'} to the shop.`
+                  )
+                  setCash('')
+                  setUpi('')
+                } catch (err) {
+                  toast('error', err instanceof Error ? err.message : 'Could not record the day payment.')
+                } finally {
+                  setBusy(false)
+                }
+              })()
+            }}
+          >
+            Record day payment
+          </button>
+        </div>
+      )}
+    </Card>
   )
 }
 

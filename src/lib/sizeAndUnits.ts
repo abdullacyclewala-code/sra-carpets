@@ -145,12 +145,14 @@ export function parseSizeExpression(
   // Standard W x L parsing: strip optional trailing "ft" / "feet"
   const withoutUnitSuffix = trimmed.replace(/\s*(ft|feet|m|mtr|in|inch)\s*$/i, '').trim()
 
-  // Must strictly match <positive number> <separator *, x, X, ×> <positive number>
-  const match = withoutUnitSuffix.match(/^([+-]?\d*(?:\.\d+)?)\s*([*xX×])\s*([+-]?\d*(?:\.\d+)?)$/)
+  // Width × length. '/' is included because it is how sizes are written by
+  // hand and read off a supplier's list — "3/5" means 3 ft by 5 ft here, never
+  // a fraction, which is how the trade writes it.
+  const match = withoutUnitSuffix.match(/^([+-]?\d*(?:\.\d+)?)\s*([*xX×/])\s*([+-]?\d*(?:\.\d+)?)$/)
   if (!match) {
     return {
       valid: false,
-      error: `Invalid size "${trimmed}". Enter width × length like 4×6, 4*6, or 2.5×10.`,
+      error: `Invalid size "${trimmed}". Enter width × length like 4×6, 4x6, 3/5 or 2.5×10.`,
     }
   }
 
@@ -329,4 +331,57 @@ export function computeBaseQuantityAndRollCut(params: {
     rollLengthConsumedFt,
     areaSqft: computedAreaSqft ? computedAreaSqft.toDecimalPlaces(4).toNumber() : undefined,
   }
+}
+
+/**
+ * Pricing a carpet by area.
+ *
+ * A shop quotes "₹88 a square foot" and the size is 3 × 5 ft. The customer
+ * pays 88 × 15 = ₹1,320, not ₹88. The same carpet quoted per piece has a
+ * whole price. Both must be correct, and the two must agree, so the app stores
+ * the area rate and derives the piece price from the same dimensions.
+ */
+export interface AreaPricingResult {
+  areaSqft: number | null
+  /** the whole price for one piece: rate × area */
+  piecePrice: number | null
+  /** the price of one square foot, derived back from the piece price */
+  ratePerSqft: number | null
+}
+
+export function priceFromRatePerSqft(ratePerSqft: number, areaSqft: number | null): AreaPricingResult {
+  if (areaSqft === null || !(areaSqft > 0)) {
+    return { areaSqft: areaSqft ?? null, piecePrice: null, ratePerSqft: ratePerSqft > 0 ? ratePerSqft : null }
+  }
+  const piecePrice = new Decimal(ratePerSqft).times(areaSqft).toDecimalPlaces(2).toNumber()
+  return {
+    areaSqft,
+    piecePrice,
+    ratePerSqft: ratePerSqft > 0 ? ratePerSqft : null,
+  }
+}
+
+export function priceFromPiecePrice(piecePrice: number, areaSqft: number | null): AreaPricingResult {
+  if (areaSqft === null || !(areaSqft > 0)) {
+    return { areaSqft: areaSqft ?? null, piecePrice: piecePrice > 0 ? piecePrice : null, ratePerSqft: null }
+  }
+  return {
+    areaSqft,
+    piecePrice,
+    ratePerSqft: new Decimal(piecePrice).dividedBy(areaSqft).toDecimalPlaces(2).toNumber(),
+  }
+}
+
+/** "₹88/sqft · 3 × 5 ft = 15 sqft = ₹1,320" — the line the owner can read on screen. */
+export function describeAreaPricing(
+  ratePerSqft: number | null,
+  areaSqft: number | null,
+  sizeLabel?: string | null
+): string | null {
+  if (!ratePerSqft || ratePerSqft <= 0) return null
+  if (areaSqft === null || !(areaSqft > 0)) {
+    return `₹${formatNum(ratePerSqft)} per sq ft`
+  }
+  const total = new Decimal(ratePerSqft).times(areaSqft).toDecimalPlaces(2).toNumber()
+  return `${sizeLabel ? `${sizeLabel} = ` : ''}${formatNum(areaSqft)} sq ft × ₹${formatNum(ratePerSqft)} = ₹${formatNum(total)}`
 }

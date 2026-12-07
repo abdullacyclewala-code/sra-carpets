@@ -7,7 +7,7 @@ import { db } from '../../db/dexie'
 import { useAppStore } from '../../store/appStore'
 import { postOpeningStock } from '../../services/stockOps'
 import { createProduct } from '../../services/catalog'
-import { formatNum } from '../../lib/sizeAndUnits'
+import { formatNum, parseSizeExpression } from '../../lib/sizeAndUnits'
 import type { StockUnit } from '../../types/domain'
 
 /**
@@ -52,6 +52,7 @@ export function Inventory() {
   const [newName, setNewName] = useState('')
   const [newSize, setNewSize] = useState('')
   const [newRetail, setNewRetail] = useState('')
+  const [newRateSqft, setNewRateSqft] = useState('')
   const [newWholesale, setNewWholesale] = useState('')
   const [newQty, setNewQty] = useState('')
   const [newCost, setNewCost] = useState('')
@@ -171,6 +172,8 @@ export function Inventory() {
               default_sale_unit: 'piece',
               retail_price: newRetail ? Number(newRetail) : null,
               wholesale_price: newWholesale ? Number(newWholesale) : null,
+              // "₹88 a square foot" — the piece price is derived from the size
+              retail_rate_per_sqft: newRateSqft ? Number(newRateSqft) : null,
             },
           ],
         },
@@ -194,6 +197,7 @@ export function Inventory() {
       setNewName('')
       setNewSize('')
       setNewRetail('')
+      setNewRateSqft('')
       setNewWholesale('')
       setNewQty('')
       setNewCost('')
@@ -392,7 +396,7 @@ export function Inventory() {
               <div className="grid grid-cols-2 gap-2">
                 <input
                   className="field"
-                  placeholder="Retail ₹"
+                  placeholder="Retail ₹ / piece"
                   inputMode="decimal"
                   value={newRetail}
                   onChange={(e) => setNewRetail(e.target.value.replace(/[^\d.]/g, ''))}
@@ -404,6 +408,34 @@ export function Inventory() {
                   value={newWholesale}
                   onChange={(e) => setNewWholesale(e.target.value.replace(/[^\d.]/g, ''))}
                 />
+              </div>
+              <div>
+                <input
+                  className="field"
+                  placeholder="Rate ₹ per sq ft (e.g. 88)"
+                  inputMode="decimal"
+                  value={newRateSqft}
+                  onChange={(e) => setNewRateSqft(e.target.value.replace(/[^\d.]/g, ''))}
+                />
+                {(() => {
+                  const rate = Number(newRateSqft)
+                  if (!newRateSqft || !(rate > 0)) return null
+                  const parsed = newSize.trim() ? parseSizeExpression(newSize.trim()) : null
+                  if (!parsed?.valid || !parsed.areaSqft) {
+                    return (
+                      <div className="text-[10.5px] text-warning mt-1">
+                        Enter the size like 3/5 or 3x5 to work out the whole price.
+                      </div>
+                    )
+                  }
+                  const whole = Math.round(rate * parsed.areaSqft * 100) / 100
+                  return (
+                    <div className="text-[10.5px] text-success mt-1">
+                      {parsed.display} = {parsed.areaSqft} sq ft × ₹{rate} = ₹
+                      {whole.toLocaleString('en-IN')} for the whole piece
+                    </div>
+                  )
+                })()}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input

@@ -124,6 +124,13 @@ export interface ProductVariant {
   net_rate_reference?: number | null
   wholesale_price?: number | null
   retail_price?: number | null
+  /**
+   * The area rate this carpet is quoted at, e.g. ₹88 a square foot. The retail
+   * price is then the whole price for one piece (88 × 15 = ₹1,320 for 3×5),
+   * and this is kept so the shop can quote either way without guessing.
+   */
+  retail_rate_per_sqft?: number | null
+  wholesale_rate_per_sqft?: number | null
   reorder_threshold: number
   is_active: boolean
   created_at: string
@@ -326,6 +333,14 @@ export interface StockTransferItem {
    * the counter reports profit against this figure, never the shop's cost.
    */
   counter_unit_cost?: number | null
+  /**
+   * What these goods actually cost the shop (true FIFO draw), in total for the
+   * line. Kept so the margin the shop made is a recorded figure, not a
+   * recomputation that could drift when costs change.
+   */
+  shop_cost_total?: number | null
+  /** counter_unit_cost × sent quantity — what the counter was charged. */
+  counter_total?: number | null
 }
 
 export interface StockCount {
@@ -372,6 +387,8 @@ export interface FinancialAccount {
     | 'owner_equity'
     | 'gst_output'
     | 'gst_input'
+    /** Profit the shop makes by charging a counter more than the goods cost. */
+    | 'inter_branch_margin'
   location_id?: string | null
   is_payment_account: boolean
   is_active: boolean

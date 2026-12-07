@@ -396,7 +396,6 @@ export async function dispatchTransfer(
         },
         targetDb
       )
-      void drawn
       await appendMovement(
         {
           variantId: variant.id,
@@ -466,8 +465,73 @@ export async function dispatchTransfer(
         unit: variant.base_unit,
         unit_cost_snapshot: avgCost ?? null,
         counter_unit_cost: counterCost,
+        // the real FIFO draw, so the margin is arithmetic on recorded figures
+        shop_cost_total: drawn.totalCost,
+        counter_total: counterCost !== null ? money(counterCost * baseQty) : null,
       }
       await targetDb.stock_transfer_items.put(ti)
+    }
+
+    // ---- the money side of a counter transfer ----
+    // Sending goods to a counter at a price above cost is a sale inside the
+    // business: the goods are now worth what the counter was charged, and the
+    // difference between that and what they cost the shop is the shop's own
+    // profit. Booking it here means the dashboard shows the shop's ₹200 the day
+    // the goods leave, instead of never.
+    //
+    // Inventory stays on the books at the charged value, because the goods are
+    // still the firm's stock — they have simply been revalued once, upward.
+    const counterLines = (
+      await targetDb.stock_transfer_items.where('transfer_id').equals(transferId).toArray()
+    ).filter((l) => l.counter_unit_cost !== null && l.counter_unit_cost !== undefined)
+
+    if (counterLines.length) {
+      const shopCost = money(counterLines.reduce((n, l) => n + (l.shop_cost_total ?? 0), 0))
+      const charged = money(
+        counterLines.reduce(
+          (n, l) => n + (l.counter_total ?? money((l.counter_unit_cost ?? 0) * l.sent_qty)),
+          0
+        )
+      )
+      const margin = money(charged - shopCost)
+      const journalLines: Parameters<typeof postJournal>[0]['lines'] = []
+      if (margin > 0.004) {
+        journalLines.push({
+          account_id: SYSTEM_IDS.ACC_INVENTORY,
+          debit: margin,
+          memo: `Goods revalued at the price ${to.name} was charged`,
+        })
+        journalLines.push({
+          account_id: SYSTEM_IDS.ACC_COUNTER_MARGIN,
+          credit: margin,
+          memo: `Shop margin on goods sent to ${to.name}`,
+        })
+      } else if (margin < -0.004) {
+        // owner chose to send below cost — a real loss, shown, never hidden
+        journalLines.push({
+          account_id: SYSTEM_IDS.ACC_COUNTER_MARGIN,
+          debit: money(-margin),
+          memo: `Goods sent to ${to.name} below shop cost`,
+        })
+        journalLines.push({
+          account_id: SYSTEM_IDS.ACC_INVENTORY,
+          credit: money(-margin),
+          memo: `Goods written down to the price ${to.name} was charged`,
+        })
+      }
+      if (journalLines.length >= 2) {
+        await postJournal(
+          {
+            reference_type: 'counter_transfer',
+            reference_id: transferId,
+            location_id: input.from_location_id,
+            description: `Goods to ${to.name} on ${transferNumber}`,
+            created_by: actor.id,
+            lines: journalLines,
+          },
+          targetDb
+        )
+      }
     }
 
     await writeAudit(

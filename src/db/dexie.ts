@@ -222,6 +222,8 @@ export const SYSTEM_IDS = {
   ACC_EQUITY: '00000000-0000-4000-8000-000000000213',
   ACC_GST_OUT: '00000000-0000-4000-8000-000000000214',
   ACC_GST_IN: '00000000-0000-4000-8000-000000000215',
+  /** income: the shop's margin on goods sent to a counter */
+  ACC_COUNTER_MARGIN: '00000000-0000-4000-8000-000000000216',
 } as const
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
@@ -282,9 +284,38 @@ export async function saveBusinessSettings(
  * Clean-Slate Initializer (Zero sample transactions; essential system accounts,
  * Owner login, Main Shop, Walk-in Customer, base categories & expense categories).
  */
+/**
+ * Accounts added after the first release. A device that bootstrapped on an
+ * older build has no row for these, and posting a journal against a missing
+ * account would leave the ledger looking incomplete. Adding them is safe to
+ * repeat: each is put only if its id is absent.
+ */
+export async function ensureNewAccounts(targetDb: SraCarpetsDatabase = db): Promise<void> {
+  const now = new Date().toISOString()
+  const wanted = [
+    {
+      id: SYSTEM_IDS.ACC_COUNTER_MARGIN,
+      code: '4200-COUNTER-MARGIN',
+      name: 'Shop margin on goods sold through counters',
+      account_type: 'inter_branch_margin' as const,
+      is_payment_account: false,
+      is_active: true,
+      created_at: now,
+    },
+  ]
+  for (const account of wanted) {
+    if (!(await targetDb.financial_accounts.get(account.id))) {
+      await targetDb.financial_accounts.put(account)
+    }
+  }
+}
+
 export async function ensureSystemBootstrap(targetDb: SraCarpetsDatabase = db): Promise<void> {
   const initialized = await targetDb.app_meta.get('bootstrapped_v23')
-  if (initialized) return
+  if (initialized) {
+    await ensureNewAccounts(targetDb)
+    return
+  }
 
   const now = new Date().toISOString()
 
@@ -438,6 +469,15 @@ export async function ensureSystemBootstrap(targetDb: SraCarpetsDatabase = db): 
           code: '5000-COGS',
           name: 'Cost of Goods Sold (FIFO)',
           account_type: 'cogs',
+          is_payment_account: false,
+          is_active: true,
+          created_at: now,
+        },
+        {
+          id: SYSTEM_IDS.ACC_COUNTER_MARGIN,
+          code: '4200-COUNTER-MARGIN',
+          name: "Shop margin on goods sold through counters",
+          account_type: 'inter_branch_margin',
           is_payment_account: false,
           is_active: true,
           created_at: now,

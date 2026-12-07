@@ -37,6 +37,10 @@ interface CartLine {
   unitPrice: number
   qty: number
   maxQty: number
+  /** the carpet's area, so a bill can show "15 sqft each" */
+  areaSqft?: number | null
+  /** the ₹/sqft it was quoted at, if any */
+  ratePerSqft?: number | null
 }
 
 type Buyer = 'walkin' | 'retail' | 'credit'
@@ -136,7 +140,21 @@ export function NewSale() {
         next[existing] = { ...next[existing], qty: next[existing].qty + 1 }
         return next
       }
-      return [...prev, { variantId, productName, variantLabel, unit, unitPrice: price, qty: 1, maxQty }]
+      const variant = catalogue?.flatMap((c) => c.variants).find((v) => v.variant.id === variantId)?.variant
+      return [
+        ...prev,
+        {
+          variantId,
+          productName,
+          variantLabel,
+          unit,
+          unitPrice: price,
+          qty: 1,
+          maxQty,
+          areaSqft: variant?.area_sqft ?? null,
+          ratePerSqft: variant?.retail_rate_per_sqft ?? null,
+        },
+      ]
     })
   }
 
@@ -145,6 +163,30 @@ export function NewSale() {
       prev
         .map((l) => (l.variantId === variantId ? { ...l, qty: Math.max(0, qty) } : l))
         .filter((l) => l.qty > 0)
+    )
+  }
+
+  /**
+   * Selling a carpet whole or cut to size. The price follows the unit: a
+   * 3 × 5 at ₹88 a square foot is ₹1,320 as a piece, ₹88 a square foot cut,
+   * and the stock leaves in the same amount of carpet either way.
+   */
+  function switchUnit(variantId: string, unit: StockUnit) {
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.variantId !== variantId || l.unit === unit) return l
+        const area = l.areaSqft && l.areaSqft > 0 ? l.areaSqft : null
+        const rate = l.ratePerSqft && l.ratePerSqft > 0 ? l.ratePerSqft : null
+        if (unit === 'sqft') {
+          const perSqft = rate ?? (area ? Math.round(((l.unitPrice / area) + Number.EPSILON) * 100) / 100 : l.unitPrice)
+          const newQty = area ? Math.round(l.qty * area * 100) / 100 : l.qty
+          return { ...l, unit, unitPrice: perSqft, qty: newQty, maxQty: area ? l.maxQty * area : l.maxQty }
+        }
+        // back to whole pieces
+        const newQty = area ? Math.round((l.qty / area) * 100) / 100 : l.qty
+        const piecePrice = rate && area ? Math.round(rate * area * 100) / 100 : l.unitPrice
+        return { ...l, unit, unitPrice: piecePrice, qty: newQty, maxQty: area ? l.maxQty / area : l.maxQty }
+      })
     )
   }
 
@@ -310,6 +352,11 @@ export function NewSale() {
                       <span className="mono">₹{formatNum(price)}</span>
                       <span className="text-muted/60">/</span>
                       <span>{v.variant.default_sale_unit}</span>
+                      {v.variant.retail_rate_per_sqft && v.variant.area_sqft ? (
+                        <span className="text-muted/80">
+                          · ₹{formatNum(v.variant.retail_rate_per_sqft)}/sqft
+                        </span>
+                      ) : null}
                       {v.stock > 0 ? (
                         <span className="text-success">{formatNum(v.stock)} in stock</span>
                       ) : (
@@ -381,6 +428,9 @@ export function NewSale() {
                     </div>
                     <div className="text-[11px] text-muted">
                       {l.qty} {l.unit} × ₹{formatNum(l.unitPrice)}
+                      {l.areaSqft && l.unit === 'piece' ? (
+                        <span className="text-muted/70"> · {formatNum(l.areaSqft)} sqft each</span>
+                      ) : null}
                     </div>
                   </div>
                   <div className="text-[14px] font-bold text-ink mono shrink-0">₹{formatNum(l.qty * l.unitPrice)}</div>
@@ -400,6 +450,28 @@ export function NewSale() {
                     value={l.unitPrice}
                     onChange={(e) => setPrice(l.variantId, Number(e.target.value) || 0)}
                   />
+                  {l.areaSqft && l.areaSqft > 0 ? (
+                    <div className="flex gap-1">
+                      <button
+                        onClick={() => switchUnit(l.variantId, 'piece')}
+                        className={clsx(
+                          'rounded-lg px-2 py-1 text-[10.5px] font-semibold border',
+                          l.unit === 'piece' ? 'bg-accent text-[#14243a] border-accent' : 'bg-panel border-line text-muted'
+                        )}
+                      >
+                        whole
+                      </button>
+                      <button
+                        onClick={() => switchUnit(l.variantId, 'sqft')}
+                        className={clsx(
+                          'rounded-lg px-2 py-1 text-[10.5px] font-semibold border',
+                          l.unit === 'sqft' ? 'bg-accent text-[#14243a] border-accent' : 'bg-panel border-line text-muted'
+                        )}
+                      >
+                        sqft
+                      </button>
+                    </div>
+                  ) : null}
                   <span className="text-[11px] text-muted ml-auto">
                     {l.maxQty > 0 ? `${formatNum(l.maxQty)} available` : 'no stock recorded'}
                   </span>

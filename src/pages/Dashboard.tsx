@@ -186,10 +186,17 @@ export function Dashboard() {
               <div className="text-[14.5px] font-bold text-ink mono">{m ? rupee(m.net_sales, true) : '—'}</div>
             </div>
           )}
-          <div className="rounded-xl bg-black/20 px-3 py-2">
-            <div className="text-[10.5px] text-muted">Bills</div>
-            <div className="text-[14.5px] font-bold text-ink mono">{m?.sale_count ?? '—'}</div>
-          </div>
+          {isOwner && m && m.counter_margin !== 0 ? (
+            <div className="rounded-xl bg-black/20 px-3 py-2">
+              <div className="text-[10.5px] text-muted">Shop&apos;s counter margin</div>
+              <div className="text-[14.5px] font-bold text-success mono">{rupee(m.counter_margin, true)}</div>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-black/20 px-3 py-2">
+              <div className="text-[10.5px] text-muted">Bills</div>
+              <div className="text-[14.5px] font-bold text-ink mono">{m?.sale_count ?? '—'}</div>
+            </div>
+          )}
           <div className="rounded-xl bg-black/20 px-3 py-2">
             <div className="text-[10.5px] text-muted">Items out</div>
             <div className="text-[14.5px] font-bold text-ink mono">{m ? formatNum(m.items_sold_area_sqft) : '—'}</div>

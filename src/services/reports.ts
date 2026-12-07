@@ -1,5 +1,5 @@
 import type { SraCarpetsDatabase } from '../db/dexie'
-import { db } from '../db/dexie'
+import { db, SYSTEM_IDS } from '../db/dexie'
 import { money } from '../lib/sizeAndUnits'
 
 export interface Range { from: string; to: string }
@@ -24,6 +24,8 @@ export function monthRange(): Range {
 export interface DashboardMetrics {
   net_sales: number
   gross_profit: number
+  /** profit made on goods sent to counters, included in gross_profit */
+  counter_margin: number
   confirmed_profit: number
   provisional_profit: number
   collections: number
@@ -36,6 +38,38 @@ export interface DashboardMetrics {
   pending_sync_count: number
   pending_approvals: number
   provisional_sales_count: number
+}
+
+/**
+ * Profit the shop made by charging a counter more than the goods cost it.
+ *
+ * This is real profit in the owner's pocket — the ₹200 on a piece bought at
+ * ₹1,000 and handed to a counter at ₹1,200 — and it is recognised the day the
+ * goods leave, not never. It is read straight from the posted transfer
+ * journals, so the dashboard and the ledger can never disagree.
+ */
+export async function counterMarginByDate(
+  targetDb: SraCarpetsDatabase = db
+): Promise<{ total: number; byDate: Map<string, number> }> {
+  const entries = await targetDb.journal_entries
+    .where('reference_type')
+    .equals('counter_transfer')
+    .toArray()
+  const byDate = new Map<string, number>()
+  let total = 0
+  for (const entry of entries) {
+    const lines = await targetDb.journal_lines.where('journal_entry_id').equals(entry.id).toArray()
+    let margin = 0
+    for (const line of lines) {
+      if (line.account_id !== SYSTEM_IDS.ACC_COUNTER_MARGIN) continue
+      margin = money(margin + line.credit - line.debit)
+    }
+    if (Math.abs(margin) < 0.005) continue
+    const day = entry.entry_date.slice(0, 10)
+    byDate.set(day, money((byDate.get(day) ?? 0) + margin))
+    total = money(total + margin)
+  }
+  return { total, byDate }
 }
 
 /**
@@ -63,6 +97,19 @@ export async function dashboardMetrics(range: Range, targetDb: SraCarpetsDatabas
     } else {
       confirmedProfit = money(confirmedProfit + s.gross_profit)
     }
+  }
+
+  // The shop's own margin on goods sent to counters. Without this the owner
+  // sees only the counter's slice of a sale and understates his true profit.
+  const margin = await counterMarginByDate(targetDb)
+  let counterMargin = 0
+  for (const [date, amount] of margin.byDate) {
+    if (inRange(date, range)) counterMargin = money(counterMargin + amount)
+  }
+  if (Math.abs(counterMargin) > 0.004) {
+    grossProfit = money(grossProfit + counterMargin)
+    // a counter price is a decided, recorded figure — never provisional
+    confirmedProfit = money(confirmedProfit + counterMargin)
   }
 
   const payments = await targetDb.payments.toArray()
@@ -116,6 +163,7 @@ export async function dashboardMetrics(range: Range, targetDb: SraCarpetsDatabas
   return {
     net_sales: netSales,
     gross_profit: grossProfit,
+    counter_margin: counterMargin,
     confirmed_profit: confirmedProfit,
     provisional_profit: provisionalProfit,
     collections,
@@ -165,6 +213,11 @@ export async function dailySeries(days: number, targetDb: SraCarpetsDatabase = d
   for (const e of expenses) {
     const p = index.get(e.expense_date.slice(0, 10))
     if (p) p.expenses = money(p.expenses + e.amount)
+  }
+  const margin = await counterMarginByDate(targetDb)
+  for (const [date, amount] of margin.byDate) {
+    const p = index.get(date)
+    if (p) p.gross_profit = money(p.gross_profit + amount)
   }
   return series
 }
