@@ -222,6 +222,12 @@ BEGIN
       jsonb_build_object('table', 'stock_pools', 'row', p_payload->'stock_pool'));
   END IF;
 
+  -- Generic escape hatch: { table, row | rows }. Bootstrapped rows that are not
+  -- a named master object (financial accounts, business settings) travel this way.
+  IF p_payload ? 'table' THEN
+    RETURN public.rpc_push_record(p_idempotency_key, 'upsert_record', p_payload);
+  END IF;
+
   RETURN jsonb_build_object('conflict', true, 'reason', 'Unrecognised master record payload.');
 END;
 $$;

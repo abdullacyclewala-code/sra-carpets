@@ -50,6 +50,9 @@ export async function runSync(
     return summary
   }
 
+  // queueBootstrapRecords above may have just added tier-1 rows, so read the
+  // queue afterwards and always push the lowest dependency tier first: a sale
+  // cannot land before the shop, owner, customer and product it references.
   const pending = await targetDb.sync_outbox
     .where('status')
     .anyOf('pending', 'failed')
