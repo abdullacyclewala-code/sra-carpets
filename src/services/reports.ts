@@ -439,11 +439,20 @@ export interface LocationReportRow {
   location_id: string
   name: string
   code: string
+  location_type: string
   sales_total: number
   collections: number
   expenses: number
   cash_difference: number
   sale_count: number
+  /** what the goods this place sold cost it */
+  cogs: number
+  /** sales − cost: the profit this place actually made */
+  profit: number
+  /** profit the shop made on the goods it charged this counter (counters only) */
+  shop_margin_on_this_counter: number
+  /** counter only: what it still owes the shop for goods it took */
+  owes_shop: number
 }
 
 export async function locationReport(range: Range, targetDb: SraCarpetsDatabase = db): Promise<LocationReportRow[]> {
@@ -452,9 +461,12 @@ export async function locationReport(range: Range, targetDb: SraCarpetsDatabase 
   const payments = await targetDb.payments.toArray()
   const expenses = await targetDb.expenses.toArray()
   const sessions = await targetDb.cash_sessions.toArray()
+  const transfers = await targetDb.stock_transfers.toArray()
+  const transferItems = await targetDb.stock_transfer_items.toArray()
   return locations.map((l) => {
     const mine = sales.filter((s) => s.location_id === l.id && inRange(s.sale_date, range))
     const total = money(mine.reduce((s, x) => s + x.grand_total, 0))
+    const cogs = money(mine.reduce((s, x) => s + (x.total_cogs ?? 0), 0))
     const collections = money(
       payments
         .filter((p) => p.location_id === l.id && p.direction === 'inbound' && !p.is_reversal && inRange(p.payment_date, range))
@@ -468,15 +480,35 @@ export async function locationReport(range: Range, targetDb: SraCarpetsDatabase 
         .filter((s) => s.location_id === l.id && s.status === 'closed' && s.cash_difference !== null)
         .reduce((s, x) => s + (x.cash_difference ?? 0), 0)
     )
+    // goods this place was charged for, and what it still owes on them
+    let owesShop = 0
+    let shopMargin = 0
+    for (const t of transfers) {
+      if (t.to_location_id !== l.id) continue
+      if (t.status === 'cancelled' || t.status === 'draft') continue
+      const lines = transferItems.filter((i) => i.transfer_id === t.id)
+      for (const line of lines) {
+        if (line.counter_unit_cost === null || line.counter_unit_cost === undefined) continue
+        const charged = money(line.counter_total ?? money(line.counter_unit_cost * line.sent_qty))
+        const paid = money(Math.min(line.paid_total ?? 0, charged))
+        owesShop = money(owesShop + (charged - paid))
+        shopMargin = money(shopMargin + (charged - (line.shop_cost_total ?? 0)))
+      }
+    }
     return {
       location_id: l.id,
       name: l.name,
       code: l.code,
+      location_type: l.location_type,
       sales_total: total,
       collections,
       expenses: exp,
       cash_difference: diff,
       sale_count: mine.length,
+      cogs,
+      profit: money(total - (mine.reduce((s, x) => s + x.tax_total, 0)) - cogs - exp),
+      shop_margin_on_this_counter: shopMargin,
+      owes_shop: owesShop,
     }
   })
 }

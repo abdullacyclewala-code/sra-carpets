@@ -437,32 +437,69 @@ function LocationsReport({ range }: { range: { from: string; to: string } }) {
   const rows = useLiveQuery(() => locationReport(range), [range.from, range.to], [])
   return (
     <Card padded={false}>
-      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Counter performance</div>
+      <div className="px-4 py-2.5 border-b border-line flex items-baseline gap-2">
+        <span className="text-[13px] font-bold text-ink">Each place, on its own</span>
+        <span className="text-[11px] text-muted">
+          What it sold, what the goods cost it, what it earned, and what it still owes the shop
+        </span>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full text-[12.5px]">
           <thead>
             <tr>
-              <th className="th">Location</th>
+              <th className="th">Place</th>
               <th className="th text-right">Bills</th>
               <th className="th text-right">Sales</th>
-              <th className="th text-right">Collections</th>
-              <th className="th text-right">Expenses</th>
-              <th className="th text-right">Cash difference</th>
+              <th className="th text-right">Cost of goods</th>
+              <th className="th text-right">Its profit</th>
+              <th className="th text-right">Shop&apos;s margin on it</th>
+              <th className="th text-right">Owes shop</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.location_id}>
-                <td className="td font-medium">{r.name} <span className="text-muted">({r.code})</span></td>
+                <td className="td font-medium">
+                  {r.name} <span className="text-muted">({r.code})</span>
+                  {r.location_type === 'counter' ? (
+                    <span className="ml-1 badge badge-navy">counter</span>
+                  ) : null}
+                </td>
                 <td className="td text-right">{r.sale_count}</td>
                 <td className="td text-right"><Money value={r.sales_total} /></td>
-                <td className="td text-right"><Money value={r.collections} /></td>
-                <td className="td text-right"><Money value={r.expenses} /></td>
-                <td className="td text-right"><span className={r.cash_difference === 0 ? 'text-success' : 'text-danger'}><Money value={r.cash_difference} /></span></td>
+                <td className="td text-right text-muted"><Money value={r.cogs} /></td>
+                <td className="td text-right font-semibold">
+                  <span className={r.profit >= 0 ? 'text-success' : 'text-danger'}>
+                    <Money value={r.profit} />
+                  </span>
+                </td>
+                <td className="td text-right">
+                  {r.shop_margin_on_this_counter > 0.004 ? (
+                    <span className="text-accent"><Money value={r.shop_margin_on_this_counter} /></span>
+                  ) : (
+                    <span className="text-muted">—</span>
+                  )}
+                </td>
+                <td className="td text-right">
+                  {r.owes_shop > 0.004 ? (
+                    <span className="text-warning font-semibold"><Money value={r.owes_shop} /></span>
+                  ) : r.location_type === 'counter' ? (
+                    <span className="text-success">settled</span>
+                  ) : (
+                    <span className="text-muted">—</span>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="px-4 py-2.5 border-t border-line text-[11px] text-muted leading-relaxed">
+        A counter&apos;s <span className="text-ink font-medium">sales</span> are its own bills, and its
+        <span className="text-ink font-medium"> profit</span> is what is left after the price the shop
+        charged it. The <span className="text-ink font-medium">shop&apos;s margin</span> is the extra the
+        shop added on top of cost — counted once, when the goods left the shop. Adding a counter&apos;s sale
+        and its shop margin together gives the whole profit on those goods, with nothing counted twice.
       </div>
     </Card>
   )
