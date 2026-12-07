@@ -80,8 +80,8 @@ export function BulkAdd() {
       size: p.size,
       retail: p.retail !== null ? String(p.retail) : '',
       wholesale: p.wholesale !== null ? String(p.wholesale) : '',
-      qty: '',
-      cost: '',
+      qty: p.qty !== null ? String(p.qty) : '',
+      cost: p.cost !== null ? String(p.cost) : '',
       unit: 'piece' as StockUnit,
     }))
     setRows((prev) => [...prev.filter((r) => r.name.trim()), ...next])
@@ -351,14 +351,18 @@ export function BulkAdd() {
           <div className="absolute bottom-0 inset-x-0 bg-navy-deep rounded-t-3xl border-t border-line p-4 safe-bottom">
             <div className="text-[16px] font-bold text-ink mb-1">Paste a list</div>
             <div className="text-[11.5px] text-muted mb-3">
-              One product per line: <span className="text-accent">Name | Category | Size | Retail | Wholesale</span>
+              One product per line:{' '}
+              <span className="text-accent">Name | Category | Size | Retail | Wholesale | Cost | Qty</span>
+              <br />
+              The last two are optional but worth filling: <span className="text-ink">Cost</span> is what you
+              paid, and <span className="text-ink">Qty</span> puts stock on the shelf straight away.
               <br />
               Copy the block straight out of Excel or a supplier's list.
             </div>
             <textarea
               className="field font-mono !text-[12.5px]"
               rows={8}
-              placeholder={`Kashmir Carpet | Carpet | 5x7 | 6500 | 5800\nDoormat Plain | Doormat | 2x3 | 250 | 210`}
+              placeholder={`Kashmir Carpet | Carpet | 5x7 | 6500 | 5800 | 5000 | 3\nDoormat Plain | Doormat | 2x3 | 250 | 210 | 180 | 40`}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
             />

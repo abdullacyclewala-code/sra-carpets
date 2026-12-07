@@ -92,8 +92,22 @@ export function Consignment() {
     const balances = await db.stock_balances.toArray()
     const variants = await db.product_variants.toArray()
     const products = await db.products.toArray()
+    const lots = await db.stock_lots.where('holder_key').equals(`loc:${location.id}`).toArray()
     const vMap = new Map(variants.map((v) => [v.id, v]))
     const pMap = new Map(products.map((p) => [p.id, p]))
+    // what these goods actually cost the shop, averaged across the layers present
+    const costByVariant = new Map<string, number | null>()
+    for (const lot of lots) {
+      if (lot.remaining_qty <= 0.0005) continue
+      const unit = lot.landed_unit_cost ?? lot.unit_cost ?? null
+      const prev = costByVariant.get(lot.variant_id)
+      if (unit === null) {
+        if (!costByVariant.has(lot.variant_id)) costByVariant.set(lot.variant_id, null)
+        continue
+      }
+      if (prev === undefined || prev === null) costByVariant.set(lot.variant_id, unit)
+      else costByVariant.set(lot.variant_id, Math.round(((prev + unit) / 2) * 100) / 100)
+    }
     return balances
       .filter((b) => b.holder_key === `loc:${location.id}` && b.sellable_qty > 0.0005)
       .map((b) => {
@@ -104,6 +118,7 @@ export function Consignment() {
           qty: b.sellable_qty,
           unit: v?.default_sale_unit ?? ('piece' as StockUnit),
           label: `${p?.name ?? 'Product'}${v?.size_display ? ` · ${v.size_display}` : ''}`,
+          actual_cost: costByVariant.get(b.variant_id) ?? null,
         }
       })
   }, [location?.id], [])
@@ -405,11 +420,11 @@ export function Consignment() {
             <div className="flex-1 overflow-y-auto px-4 pb-2">
               {mode === 'give' ? (
                 <>
-                  <div className="text-[11.5px] text-muted mb-2">
-                    Moving stock from {location?.name ?? 'the shop'} to this counter. Set{' '}
-                    <span className="text-ink font-medium">their cost</span> — your price including the shop's
-                    margin. That becomes what this counter paid, so its profit is worked out correctly. Leave it
-                    blank to send at your own cost.
+                  <div className="text-[11.5px] text-muted mb-3">
+                    Two costs matter here. <span className="text-ink font-medium">Paid</span> is what the goods
+                    actually cost you. <span className="text-ink font-medium">Counter pays</span> is what you
+                    charge this counter — your cost plus your margin. The counter's profit is then measured
+                    against what it paid you, so your margin is locked in and counted once.
                   </div>
                   {(shopStock ?? []).length === 0 ? (
                     <div className="text-[12.5px] text-muted py-6 text-center">
@@ -423,8 +438,29 @@ export function Consignment() {
                           <div className="min-w-0 flex-1">
                             <div className="text-[13px] font-medium text-ink truncate">{s.label}</div>
                             <div className="text-[10.5px] text-muted">
-                              {formatNum(s.qty)} {s.unit} in shop
+                              {formatNum(s.qty)} {s.unit} in shop ·{' '}
+                              {s.actual_cost === null ? (
+                                <span className="text-warning">cost not known</span>
+                              ) : (
+                                <>paid ₹{formatNum(s.actual_cost)}</>
+                              )}
                             </div>
+                            {(() => {
+                              const typed = counterPrices[s.variant_id]
+                              const theirCost = typed === '' || typed === undefined ? null : Number(typed)
+                              if (theirCost === null || Number.isNaN(theirCost) || s.actual_cost === null) return null
+                              const margin = Math.round((theirCost - s.actual_cost) * 100) / 100
+                              return (
+                                <div
+                                  className={
+                                    'text-[10.5px] mt-0.5 ' + (margin < 0 ? 'text-danger' : 'text-success')
+                                  }
+                                >
+                                  {margin < 0 ? 'below your cost by ₹' : 'your margin ₹'}
+                                  {formatNum(Math.abs(margin))} each
+                                </div>
+                              )
+                            })()}
                           </div>
                           <div className="shrink-0">
                             <div className="text-[9px] text-muted text-center mb-0.5">send</div>
@@ -442,7 +478,7 @@ export function Consignment() {
                             />
                           </div>
                           <div className="shrink-0">
-                            <div className="text-[9px] text-muted text-center mb-0.5">their cost</div>
+                            <div className="text-[9px] text-muted text-center mb-0.5">counter pays</div>
                             <input
                               className="field !min-h-0 !py-1.5 !px-2 w-[74px] text-center text-[14px] font-semibold"
                               inputMode="decimal"

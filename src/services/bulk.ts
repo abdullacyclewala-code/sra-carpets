@@ -60,6 +60,10 @@ export interface ParsedProductLine {
   size: string
   retail: number | null
   wholesale: number | null
+  /** what the shop actually paid per unit, when the sheet says so */
+  cost: number | null
+  /** how many are on the shelf right now */
+  qty: number | null
   error?: string
 }
 
@@ -73,7 +77,9 @@ export function parseProductPaste(text: string): ParsedProductLine[] {
     .filter((line) => !/^(name|carpet|product|item)\s*[|\t]/i.test(line)) // tolerate a header row
     .map((line) => {
       const cells = line.split(/\s*[|\t]\s*/)
-      const [name = '', category = '', size = '', retail = '', wholesale = ''] = cells
+      // name | category | size | retail | wholesale | cost | qty — later columns
+      // are optional, so a four-column sheet still reads exactly as before
+      const [name = '', category = '', size = '', retail = '', wholesale = '', cost = '', qty = ''] = cells
       const parseMoney = (v: string): number | null => {
         const cleaned = v.replace(/[₹,\s]/g, '')
         if (!cleaned) return null
@@ -86,6 +92,8 @@ export function parseProductPaste(text: string): ParsedProductLine[] {
         size: size.trim(),
         retail: parseMoney(retail),
         wholesale: parseMoney(wholesale),
+        cost: parseMoney(cost),
+        qty: parseMoney(qty),
       }
       if (!row.name) row.error = 'Name is empty'
       return row

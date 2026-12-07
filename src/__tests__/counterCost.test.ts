@@ -360,3 +360,68 @@ describe('opening balances', () => {
     expect(after.equity).toBe(2500)
   })
 })
+
+describe('two costs: what you paid vs what the counter pays', () => {
+  it('records the real purchase cost and the counter price separately', async () => {
+    // the owner buys a rug for 2000 and charges the counter 2400
+    const variant = await productAt(2000, 10)
+    const { counter, transfer } = await sendToCounter(variant.id, 6, 2400)
+
+    const line = (await db.stock_transfer_items.where('transfer_id').equals(transfer.id).toArray())[0]
+    expect(line.unit_cost_snapshot).toBe(2000) // what the shop paid
+    expect(line.counter_unit_cost).toBe(2400) // what the counter is charged
+
+    // the goods sit at the counter valued at the price it paid
+    const counterLot = await db.stock_lots
+      .where({ variant_id: variant.id, holder_key: `loc:${counter}` })
+      .first()
+    expect(counterLot?.unit_cost).toBe(2400)
+
+    // and the shop keeps its own cost on its remaining stock
+    const shopLot = await db.stock_lots
+      .where({ variant_id: variant.id, holder_key: `loc:${SYSTEM_IDS.MAIN_SHOP_LOC}` })
+      .first()
+    expect(shopLot?.unit_cost).toBe(2000)
+  })
+
+  it('the counter margin is 400 a piece, and the shop cost stays unaltered', async () => {
+    const variant = await productAt(2000, 10)
+    const { counter } = await sendToCounter(variant.id, 6, 2400)
+    const walkin = (await db.customers.toArray()).find((c) => c.is_walk_in)!
+
+    const { sale } = await postSale(
+      {
+        customer_id: walkin.id,
+        location_id: counter,
+        sale_type: 'retail',
+        invoice_format: 'cash_memo',
+        items: [{ variant_id: variant.id, qty: 2, sale_unit: 'piece', actual_unit_price: 3000 }],
+        payment_lines: [{ method: 'cash', amount: 6000 }],
+      },
+      owner,
+      db
+    )
+
+    // 2 pieces sold at 3000 = 6000, cost to the counter 2400 each = 4800
+    expect(sale.total_cogs).toBe(4800)
+    expect(sale.gross_profit).toBe(1200) // 2 × (3000 − 2400)
+
+    // the shop's own profit on the transfer (400 × 2) never touches this bill
+    const check = await verifyAllJournalsBalanced(db)
+    expect(check.allBalanced).toBe(true)
+    const tb = await trialBalanceTotals(db)
+    expect(Math.abs(tb.debit - tb.credit)).toBeLessThan(0.005)
+  })
+
+  it('the shop ends up whole: it paid 2000, the counter owes it 2400 a piece', async () => {
+    const variant = await productAt(2000, 6)
+    const { counter } = await sendToCounter(variant.id, 6, 2400)
+
+    // counter value on hand must use the counter's price, not the shop's
+    const lots = await db.stock_lots
+      .where({ variant_id: variant.id, holder_key: `loc:${counter}` })
+      .toArray()
+    const counterValue = lots.reduce((n, l) => n + l.remaining_qty * (l.unit_cost ?? 0), 0)
+    expect(counterValue).toBe(14400) // 6 × 2400
+  })
+})

@@ -22,6 +22,8 @@ export function Locations() {
   const [poolName, setPoolName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** which location's team we are editing */
+  const [teamFor, setTeamFor] = useState<string | null>(null)
 
   const locations = useLiveQuery(async () => {
     const rows = await db.locations.toArray()
@@ -34,6 +36,37 @@ export function Locations() {
       team: assignments.filter((a) => a.location_id === l.id).map((a) => staff.get(a.staff_id) ?? ''),
     }))
   }, [], [])
+
+  const assignable = useLiveQuery(async () => {
+    const [staff, assignments] = await Promise.all([
+      db.staff_members.filter((s) => s.is_active).toArray(),
+      db.staff_counter_assignments.toArray(),
+    ])
+    return staff.map((m) => ({
+      id: m.id,
+      name: m.full_name,
+      role: m.role,
+      locations: assignments.filter((a) => a.staff_id === m.id).map((a) => a.location_id),
+    }))
+  }, [], [])
+
+  async function toggleAssignment(staffId: string, locationId: string, on: boolean) {
+    const existing = await db.staff_counter_assignments
+      .where('[staff_id+location_id]')
+      .equals([staffId, locationId])
+      .first()
+    if (on && !existing) {
+      await db.staff_counter_assignments.put({
+        id: `${staffId}:${locationId}`,
+        staff_id: staffId,
+        location_id: locationId,
+        is_primary: false,
+        assigned_at: new Date().toISOString(),
+      })
+    } else if (!on && existing) {
+      await db.staff_counter_assignments.delete(existing.id)
+    }
+  }
 
   const pools = useLiveQuery(async () => {
     const rows = await db.stock_pools.toArray()
@@ -98,7 +131,15 @@ export function Locations() {
                     <div className="text-[11.5px] text-muted mt-1">
                       {l.address || 'No address'} {l.phone ? `· ${l.phone}` : ''}
                     </div>
-                    <div className="text-[11.5px] text-muted">Team: {l.team.length ? l.team.join(', ') : 'Owner only'}</div>
+                    <div className="text-[11.5px] text-muted">
+                      Team: {l.team.length ? l.team.join(', ') : 'Owner only'}
+                      <button
+                        className="ml-2 text-accent font-semibold underline-offset-2 hover:underline"
+                        onClick={() => setTeamFor(l.id)}
+                      >
+                        Change
+                      </button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-3 gap-4 text-right">
                     <div>
@@ -150,6 +191,53 @@ export function Locations() {
           )}
         </div>
       )}
+
+      <Modal
+        open={teamFor !== null}
+        onClose={() => setTeamFor(null)}
+        title={`Who works at ${locations.find((l) => l.id === teamFor)?.name ?? 'this counter'}`}
+        width={480}
+      >
+        <div className="text-[11.5px] text-muted mb-3">
+          Only people ticked here can open this counter on their phone. Everyone else sees the shop only.
+        </div>
+        <div className="space-y-1.5">
+          {(assignable ?? []).map((m) => {
+            const on = m.locations.includes(teamFor ?? '')
+            const locked = m.role === 'owner'
+            return (
+              <button
+                key={m.id}
+                type="button"
+                disabled={locked}
+                onClick={() => void toggleAssignment(m.id, teamFor ?? '', !on)}
+                className={'raised px-3 py-2.5 w-full flex items-center gap-3 text-left ' + (locked ? 'opacity-70' : '')}
+              >
+                <span
+                  aria-hidden
+                  className={
+                    'w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ' +
+                    (on ? 'bg-accent border-accent text-[#14243a]' : 'border-line text-transparent')
+                  }
+                >
+                  <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="3">
+                    <path d="M4 10.5l4 4 8-9" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium text-ink truncate">{m.name}</div>
+                  <div className="text-[10.5px] text-muted capitalize">
+                    {locked ? 'Owner — always has access' : 'Counter employee'}
+                  </div>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+        <button className="btn btn-primary w-full mt-4" onClick={() => setTeamFor(null)}>
+          Done
+        </button>
+      </Modal>
 
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="New counter" width={480}>
         <div className="space-y-2">
