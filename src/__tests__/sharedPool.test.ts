@@ -215,3 +215,51 @@ describe('goods taken from the shop at a decided price', () => {
     expect(counterValue).toBe(5000)
   })
 })
+
+/**
+ * A pool is one pile, so the price a counter is charged has to be the price of
+ * the goods actually in that pile. Two counters sharing one pile at two
+ * different prices would let one counter's sale consume the other's cheaper
+ * layer — the shop would silently lose the difference. This proves the guard.
+ */
+describe('one pile means one price', () => {
+  it('refuses to put the same variant into one pool at two different counter prices', async () => {
+    const variant = await stockShop(10, 1000)
+    const { createStockPool } = await import('../services/catalog')
+    const poolId = (await createStockPool({ name: 'Nearby pile' } as never, owner, db)) as unknown as string
+    const a = await createCounterLocation(
+      { name: 'Counter A', code: 'CA', stock_mode: 'shared_pool', stock_pool_id: poolId },
+      owner,
+      db
+    )
+    const b = await createCounterLocation(
+      { name: 'Counter B', code: 'CB', stock_mode: 'shared_pool', stock_pool_id: poolId },
+      owner,
+      db
+    )
+    const send = async (loc: string, price: number) => {
+      const t = await dispatchTransfer(
+        {
+          from_location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+          to_location_id: loc,
+          items: [{ variant_id: variant.id, qty: 1, unit: 'piece', counter_unit_cost: price }],
+        },
+        owner,
+        db
+      )
+      const items = await db.stock_transfer_items.where('transfer_id').equals(t.id).toArray()
+      await receiveTransfer(
+        {
+          transfer_id: t.id,
+          lines: items.map((i) => ({ transfer_item_id: i.id, received_qty: i.sent_qty })),
+        },
+        owner,
+        db
+      )
+    }
+    await send(a.locationId, 1100)
+    await expect(send(b.locationId, 1400)).rejects.toThrow(/one price|already in this shared pile/i)
+    // the same price is fine
+    await send(b.locationId, 1100)
+  })
+})

@@ -47,6 +47,45 @@ async function resolveHolder(locationId: string, targetDb: SraCarpetsDatabase) {
   }
 }
 
+
+/**
+ * A shared pile is one physical shelf. If two counters were charged different
+ * prices for the same goods, whichever sells first consumes the other's
+ * cheaper layer and the shop quietly loses the difference. One pile, one price
+ * — a counter that needs its own price keeps its own stock instead.
+ */
+async function assertOnePricePerPile(
+  params: { variantId: string; holderKey: string; incomingCost: number | null; excludeTransferId?: string },
+  targetDb: SraCarpetsDatabase
+): Promise<void> {
+  if (params.incomingCost === null) return
+  const arriving = new Set<string>()
+  if (params.excludeTransferId) {
+    const siblings = await targetDb.stock_transfer_items
+      .where('transfer_id')
+      .equals(params.excludeTransferId)
+      .toArray()
+    for (const s of siblings) if (s.variant_id === params.variantId) arriving.add(s.id)
+  }
+  const lots = await targetDb.stock_lots
+    .where({ variant_id: params.variantId, holder_key: params.holderKey })
+    .toArray()
+  for (const lot of lots) {
+    if (lot.remaining_qty <= 0.0005) continue
+    if (lot.source_id && arriving.has(lot.source_id)) continue
+    const lotCost = lot.landed_unit_cost ?? lot.unit_cost ?? null
+    if (lotCost === null) continue
+    if (Math.abs(params.incomingCost - lotCost) > 0.005) {
+      throw new BusinessRuleError(
+        `These goods are already in this shared pile at ₹${lotCost.toFixed(2)} each, ` +
+          `and you are sending at ₹${params.incomingCost.toFixed(2)}. ` +
+          'A shared pile can only hold one price per item. Send at the same price, ' +
+          'or give this counter its own stock if it needs a different price.'
+      )
+    }
+  }
+}
+
 export interface OpeningStockInput {
   variant_id: string
   location_id: string
@@ -394,6 +433,16 @@ export async function dispatchTransfer(
             'Raise it, or leave it blank to send at cost.'
         )
       }
+      if (to.stock_mode === 'shared_pool' && to.stock_pool_id) {
+        await assertOnePricePerPile(
+          {
+            variantId: variant.id,
+            holderKey: holderKeyFor({ holderType: 'pool', stockPoolId: to.stock_pool_id }),
+            incomingCost: counterCost ?? avgCost ?? null,
+          },
+          targetDb
+        )
+      }
 
       const ti: StockTransferItem = {
         id: uuid(),
@@ -533,6 +582,17 @@ export async function receiveTransfer(
           },
           targetDb
         )
+        if (destHolderType === 'pool') {
+          await assertOnePricePerPile(
+            {
+              variantId: item.variant_id,
+              holderKey: destHolderKey,
+              incomingCost: item.counter_unit_cost ?? item.unit_cost_snapshot ?? null,
+              excludeTransferId: transfer.id,
+            },
+            targetDb
+          )
+        }
         await createStockLot(
           {
             variantId: item.variant_id,

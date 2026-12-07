@@ -6,7 +6,7 @@ import { db } from '../db/dexie'
 import { useAppStore } from '../store/appStore'
 import { dispatchTransfer, receiveTransfer } from '../services/stockOps'
 import { createCustomer } from '../services/catalog'
-import { postSale } from '../services/sales'
+import { postSale, recordCustomerCollection } from '../services/sales'
 import { formatNum } from '../lib/sizeAndUnits'
 import type { Location, StockUnit } from '../types/domain'
 
@@ -221,6 +221,7 @@ export function Consignment() {
     }
 
     setBusy(true)
+    let settledInSale = false
     try {
       // 0. Goods sent to a counter sit "in transit" until somebody signs for
       //    them. Nothing can be sold off a shelf that has not been received, so
@@ -296,7 +297,24 @@ export function Consignment() {
             },
             staff
           )
+          settledInSale = true
         }
+      }
+
+      // Cash handed over with nothing typed as sold is still real money — it
+      // must land in the drawer against the counter's account, not vanish.
+      if (cash > 0 && !settledInSale) {
+        await recordCustomerCollection(
+          {
+            customer_id: counterCustomerId!,
+            location_id: active.id,
+            amount: cash,
+            payment_method: method,
+            allocations: [],
+            notes: `Payment from ${active.name} (nothing itemised)`,
+          },
+          staff
+        )
       }
 
       toast(
