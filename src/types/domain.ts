@@ -70,6 +70,11 @@ export interface Location {
   default_cash_account_id?: string
   default_upi_account_id?: string
   default_bank_account_id?: string
+  /**
+   * Counters only: the extra the shop adds on top of true cost, written as a
+   * percentage. 20 means a ₹1,000 piece is charged at ₹1,200.
+   */
+  counter_markup_pct?: number | null
   is_active: boolean
   created_at: string
 }

@@ -161,6 +161,34 @@ export async function counterAccount(
   }
 }
 
+/**
+ * The goods a counter settled through a daily amount — no product, no quantity.
+ * These come off what it owes before any manually priced transfer line is
+ * touched, so a day is never counted twice.
+ */
+export async function settleOnAccount(
+  params: { location_id: string; amount: number; reference_id: string; created_at: string },
+  targetDb: SraCarpetsDatabase = db
+): Promise<{ settled: number; unpaid_left: number }> {
+  const amount = money(params.amount)
+  if (!(amount > 0)) return { settled: 0, unpaid_left: 0 }
+  const rows = (await counterTransferLines(params.location_id, targetDb)).sort((a, b) =>
+    (a.transfer.dispatched_at ?? a.transfer.created_at) < (b.transfer.dispatched_at ?? b.transfer.created_at) ? -1 : 1
+  )
+  let remaining = amount
+  for (const { line, returnedQty } of rows) {
+    if (remaining <= 0.004) break
+    const openTotal = money((line.counter_unit_cost ?? 0) * openQtyOf(line, returnedQty))
+    const alreadyPaid = money(Math.min(line.paid_total ?? 0, openTotal))
+    const dueOnLine = money(openTotal - alreadyPaid)
+    if (dueOnLine <= 0.004) continue
+    const take = money(Math.min(dueOnLine, remaining))
+    await targetDb.stock_transfer_items.put({ ...line, paid_total: money(alreadyPaid + take) })
+    remaining = money(remaining - take)
+  }
+  return { settled: money(amount - remaining), unpaid_left: money(remaining) }
+}
+
 /** Every counter at once, for the list screen. */
 export async function allCounterAccounts(
   targetDb: SraCarpetsDatabase = db

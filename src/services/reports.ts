@@ -78,6 +78,36 @@ export async function counterMarginByDate(
  * Provisional-cost bills are excluded from confirmed profit and shown separately.
  * Never invents figures.
  */
+/**
+ * What the counters sold through daily amount settlements.
+ *
+ * These never become a "bill", so they are read straight from the balanced
+ * journal entry each day wrote: revenue on the counter is the day's sale, and
+ * what it cost is the same amount at the price the counter was charged.
+ */
+async function counterDaySales(
+  range: Range,
+  targetDb: SraCarpetsDatabase
+): Promise<{ sales: number; profit: number; count: number }> {
+  const entries = (await targetDb.journal_entries.toArray()).filter(
+    (e) => e.reference_type === 'counter_day' && inRange(e.entry_date, range)
+  )
+  let sales = 0
+  let cost = 0
+  for (const entry of entries) {
+    const lines = await targetDb.journal_lines.where('journal_entry_id').equals(entry.id).toArray()
+    for (const line of lines) {
+      if (line.account_id === SYSTEM_IDS.ACC_REVENUE) {
+        sales = money(sales + (line.credit - line.debit))
+      }
+      if (line.account_id === SYSTEM_IDS.ACC_COGS) {
+        cost = money(cost + (line.debit - line.credit))
+      }
+    }
+  }
+  return { sales, profit: money(sales - cost), count: entries.length }
+}
+
 export async function dashboardMetrics(range: Range, targetDb: SraCarpetsDatabase = db): Promise<DashboardMetrics> {
   const sales = await targetDb.sales.toArray()
   const posted = sales.filter((s) => s.status === 'posted')
@@ -98,6 +128,16 @@ export async function dashboardMetrics(range: Range, targetDb: SraCarpetsDatabas
     } else {
       confirmedProfit = money(confirmedProfit + s.gross_profit)
     }
+  }
+
+  // Counter days are not bills — they are money the counter handed over — so
+  // they are picked up from their own journal entries instead of the sales table.
+  const counterDays = await counterDaySales(range, targetDb)
+  if (counterDays.sales > 0.004) {
+    netSales = money(netSales + counterDays.sales)
+    // The shop's margin on these goods was recognised when they left the shop
+    // (see the counter-margin block below). The day therefore adds the sale and
+    // nothing else, so the margin is never counted twice.
   }
 
   // The shop's own margin on goods sent to counters. Without this the owner
@@ -171,7 +211,7 @@ export async function dashboardMetrics(range: Range, targetDb: SraCarpetsDatabas
     expenses: totalExpenses,
     receivables,
     payables,
-    sale_count: inRangeSales.length,
+    sale_count: inRangeSales.length + counterDays.count,
     items_sold_area_sqft: areaSold,
     low_stock_count: lowStock,
     pending_sync_count: pendingSync,
@@ -488,18 +528,35 @@ export async function locationReport(range: Range, targetDb: SraCarpetsDatabase 
       owesShop = acc.owed
       shopMargin = acc.shop_margin
     }
+
+    // a counter settled by daily amounts has no bills — its sales only exist in
+    // the journal entry that day wrote, so read them from there
+    let daySales = 0
+    let dayCogs = 0
+    let dayCount = 0
+    const dayEntries = (await targetDb.journal_entries.toArray()).filter(
+      (e) => e.reference_type === 'counter_day' && e.location_id === l.id && inRange(e.entry_date, range)
+    )
+    for (const entry of dayEntries) {
+      dayCount++
+      const lines = await targetDb.journal_lines.where('journal_entry_id').equals(entry.id).toArray()
+      for (const line of lines) {
+        if (line.account_id === SYSTEM_IDS.ACC_REVENUE) daySales = money(daySales + (line.credit - line.debit))
+        if (line.account_id === SYSTEM_IDS.ACC_COGS) dayCogs = money(dayCogs + (line.debit - line.credit))
+      }
+    }
     return {
       location_id: l.id,
       name: l.name,
       code: l.code,
       location_type: l.location_type,
-      sales_total: total,
+      sales_total: money(total + daySales),
       collections,
       expenses: exp,
       cash_difference: diff,
-      sale_count: mine.length,
-      cogs,
-      profit: money(total - (mine.reduce((s, x) => s + x.tax_total, 0)) - cogs - exp),
+      sale_count: mine.length + dayCount,
+      cogs: money(cogs + dayCogs),
+      profit: money(total + daySales - (mine.reduce((s, x) => s + x.tax_total, 0)) - cogs - dayCogs - exp),
       shop_margin_on_this_counter: shopMargin,
       owes_shop: owesShop,
     }

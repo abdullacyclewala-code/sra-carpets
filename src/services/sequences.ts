@@ -70,7 +70,7 @@ export async function nextInvoiceNumber(
 }
 
 export async function nextDocumentNumber(
-  docType: 'PUR' | 'RET' | 'PAY' | 'EXP' | 'TRF' | 'CNT' | 'JE',
+  docType: 'PUR' | 'RET' | 'PAY' | 'EXP' | 'TRF' | 'CNT' | 'JE' | 'CDS',
   invoicePrefix: string,
   targetDb: SraCarpetsDatabase = db
 ): Promise<string> {

@@ -23,6 +23,7 @@ import { OpeningBalances } from './pages/OpeningBalances'
 import { BulkAdd } from './pages/inventory/BulkAdd'
 import { CreditBook } from './pages/CreditBook'
 import { Consignment } from './pages/Consignment'
+import { CounterDay } from './pages/CounterDay'
 import { EmptyState, Card, Toasts } from './components/ui'
 
 export default function App() {
@@ -117,6 +118,7 @@ function AppRoutes() {
           <Route path="/inventory/bulk" element={<BulkAdd />} />
           <Route path="/credit" element={<CreditBook />} />
           <Route path="/consignment" element={<Consignment />} />
+          <Route path="/counter-day" element={<CounterDay />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/purchases" element={<Purchases />} />
           <Route path="/money" element={<MoneyPage />} />
