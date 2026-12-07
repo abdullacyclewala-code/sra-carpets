@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { db } from '../db/dexie'
 import { useAppStore } from '../store/appStore'
+import { Card } from '../components/ui'
 import { dashboardMetrics, dailySeries, todayRange, monthRange } from '../services/reports'
 import { formatNum } from '../lib/sizeAndUnits'
 
@@ -61,6 +62,25 @@ export function Dashboard() {
     const sales = await db.sales.where('status').equals('posted').toArray()
     return sales.reduce((sum, s) => sum + (s.balance_due ?? 0), 0)
   }, [], 0)
+
+  const setup = useLiveQuery(async () => {
+    const [locations, staff, assignments, products, opening] = await Promise.all([
+      db.locations.toArray(),
+      db.staff_members.toArray(),
+      db.staff_counter_assignments.toArray(),
+      db.products.count(),
+      db.journal_entries.where('reference_type').equals('opening_balance').count(),
+    ])
+    const counters = locations.filter((l) => l.location_type === 'counter')
+    const employees = staff.filter((s) => s.role === 'employee' && s.is_active)
+    return {
+      openingDone: opening > 0,
+      hasStock: products > 0,
+      hasCounter: counters.length > 0,
+      hasEmployee: employees.length > 0,
+      employeeAssigned: employees.some((e) => assignments.some((a) => a.staff_id === e.id)),
+    }
+  }, [], undefined)
 
   const lowStock = useLiveQuery(async () => {
     const balances = await db.stock_balances.toArray()
@@ -278,6 +298,8 @@ export function Dashboard() {
 
       {/* ---- owner extras ---- */}
       <div className="h-14 lg:hidden" aria-hidden />
+      {isOwner && setup ? <SetupChecklist setup={setup} /> : null}
+
       {isOwner ? (
         <div className="grid grid-cols-2 gap-2.5 rise">
           <Link to="/consignment" className="card p-3.5 flex items-center gap-2.5 active:scale-[0.98]">
@@ -291,5 +313,94 @@ export function Dashboard() {
         </div>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * A short, plain setup list for a shop that has just started using this. It
+ * disappears once every step is done, so it never becomes clutter.
+ */
+function SetupChecklist({
+  setup,
+}: {
+  setup: {
+    openingDone: boolean
+    hasStock: boolean
+    hasCounter: boolean
+    hasEmployee: boolean
+    employeeAssigned: boolean
+  }
+}) {
+  const steps: Array<{ done: boolean; label: string; hint: string; to: string }> = [
+    {
+      done: setup.openingDone,
+      label: 'Set your opening cash, GPay and stock',
+      hint: 'So the app starts from today’s real figures',
+      to: '/opening',
+    },
+    {
+      done: setup.hasStock,
+      label: 'Add your products and stock',
+      hint: 'Paste a whole list at once from Stock → Add many',
+      to: '/inventory/bulk',
+    },
+    {
+      done: setup.hasCounter,
+      label: 'Create your counter',
+      hint: 'Locations & counters → + New counter',
+      to: '/locations',
+    },
+    {
+      done: setup.hasEmployee && setup.employeeAssigned,
+      label: 'Add the person who works there',
+      hint: 'They get a PIN and their own counter, and never see your profit',
+      to: '/staff',
+    },
+  ]
+  const remaining = steps.filter((s) => !s.done)
+  if (!remaining.length) return null
+
+  return (
+    <Card className="mb-3">
+      <div className="flex items-baseline justify-between mb-2">
+        <div className="text-[13px] font-bold text-ink">Finish setting up</div>
+        <div className="text-[11px] text-muted">
+          {steps.length - remaining.length} of {steps.length} done
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        {steps.map((s) => (
+          <Link
+            key={s.label}
+            to={s.to}
+            className={
+              'flex items-start gap-2.5 rounded-xl px-3 py-2 ' +
+              (s.done ? 'bg-white/[0.03]' : 'bg-white/[0.06] active:scale-[0.99]')
+            }
+          >
+            <span
+              className={
+                'mt-0.5 w-4 h-4 rounded-full border flex items-center justify-center shrink-0 text-[10px] font-bold ' +
+                (s.done
+                  ? 'bg-success border-success text-[#0b1a2b]'
+                  : 'border-accent text-accent')
+              }
+            >
+              {s.done ? '✓' : '•'}
+            </span>
+            <div className="min-w-0">
+              <div
+                className={
+                  'text-[12.5px] font-medium ' + (s.done ? 'text-muted line-through' : 'text-ink')
+                }
+              >
+                {s.label}
+              </div>
+              {!s.done ? <div className="text-[11px] text-muted">{s.hint}</div> : null}
+            </div>
+          </Link>
+        ))}
+      </div>
+    </Card>
   )
 }

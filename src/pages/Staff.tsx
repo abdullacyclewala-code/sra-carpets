@@ -37,7 +37,7 @@ export function Staff() {
     <div>
       <PageHeader
         title="Staff & Approvals"
-        subtitle="Owner has full access. Counter employees are limited to assigned counters and cannot see cost, profit or settings."
+        subtitle="Add the people who work at your counter. They get their own PIN and see only their counter — never your cost or profit."
       />
       <Tabs<Tab>
         value={tab}
@@ -107,7 +107,13 @@ function StaffList() {
                   <td className="td">
                     <Badge tone={staff.role === 'owner' ? 'accent' : 'navy'}>{staff.role === 'owner' ? 'Owner' : 'Counter employee'}</Badge>
                   </td>
-                  <td className="td">{counters.length ? counters.map((c) => c.name).join(', ') : <span className="text-muted">All counters</span>}</td>
+                  <td className="td">
+                    {counters.length ? (
+                      counters.map((c) => c.name).join(', ')
+                    ) : (
+                      <span className="text-warning">None yet — tick one to let them bill</span>
+                    )}
+                  </td>
                   <td className="td text-muted">
                     {staff.role === 'owner' ? (
                       'Full access'
@@ -208,7 +214,10 @@ function AddStaffModal({ open, onClose }: { open: boolean; onClose: () => void }
           </label>
         </div>
         <div>
-          <label className="label">Assigned counters</label>
+          <label className="label">Which counter do they work at?</label>
+          <div className="text-[11px] text-muted mb-1.5">
+            Tick at least one, or they will not be able to open any counter.
+          </div>
           <div className="border border-line rounded-[3px] divide-y divide-[#eceff2]">
             {locations.map((l) => (
               <label key={l.id} className="flex items-center gap-2 px-3 py-1.5 text-[12.5px]">
@@ -219,14 +228,14 @@ function AddStaffModal({ open, onClose }: { open: boolean; onClose: () => void }
                     setLocationIds((ids) => (e.target.checked ? [...ids, l.id] : ids.filter((x) => x !== l.id)))
                   }
                 />
-                {l.name} <span className="text-muted">({l.stock_mode === 'shared_pool' ? 'shared pool' : 'independent'})</span>
+                {l.name} <span className="text-muted">({l.stock_mode === 'shared_pool' ? 'shared stock' : 'own stock'})</span>
               </label>
             ))}
           </div>
         </div>
         <div className="text-[11px] text-muted">
-          Employees see only their counters, cannot see purchase cost, margin or profit, cannot edit posted bills, and cannot
-          change settings. A bill outside their price floor or discount limit waits for your approval.
+          They will see only their own counter, and never see what you paid, your margin or your profit. They cannot edit a
+          posted bill or change settings. A bill below your price floor or above their discount limit waits for your approval.
         </div>
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2">
@@ -346,7 +355,7 @@ function AssignmentsModal({ staffId, onClose }: { staffId: string; onClose: () =
           return (
             <label key={l.id} className="flex items-center justify-between gap-2 border border-line rounded-[3px] px-3 py-2 text-[12.5px]">
               <span>
-                {l.name} <span className="text-muted">({l.stock_mode === 'shared_pool' ? 'shared pool' : 'independent'})</span>
+                {l.name} <span className="text-muted">({l.stock_mode === 'shared_pool' ? 'shared stock' : 'own stock'})</span>
                 {assigned?.is_primary ? <Badge tone="accent">Primary</Badge> : null}
               </span>
               <input

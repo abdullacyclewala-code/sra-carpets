@@ -101,15 +101,22 @@ export function Locations() {
     <div>
       <PageHeader
         title="Locations & counters"
-        subtitle="Every quantity belongs to a physical location or a defined shared pool. Shared stock is counted once."
+        subtitle="Your shop and every counter. Each one keeps its own stock and its own cash."
         actions={
           <>
-            <button className="btn btn-secondary" onClick={() => setPoolOpen(true)}>+ New shared pool</button>
+            <button className="btn btn-secondary" onClick={() => setPoolOpen(true)}>+ Shared stock</button>
             <button className="btn btn-primary" onClick={() => setAddOpen(true)}>+ New counter</button>
           </>
         }
       />
-      <Tabs<'locations' | 'pools'> value={tab} onChange={setTab} tabs={[{ id: 'locations', label: 'Locations' }, { id: 'pools', label: 'Shared pools' }]} />
+      <Tabs<'locations' | 'pools'>
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'locations', label: 'Shop & counters' },
+          { id: 'pools', label: 'Shared stock (optional)' },
+        ]}
+      />
 
       {tab === 'locations' ? (
         <div className="space-y-3">
@@ -124,7 +131,7 @@ export function Locations() {
                       <Badge tone="navy">{l.code}</Badge>
                       <Badge tone={l.location_type === 'main_shop' ? 'accent' : 'muted'}>{l.location_type.replace('_', ' ')}</Badge>
                       <Badge tone={l.stock_mode === 'shared_pool' ? 'warning' : 'success'}>
-                        {l.stock_mode === 'shared_pool' ? `Shared pool · ${l.pool_name}` : 'Independent stock'}
+                        {l.stock_mode === 'shared_pool' ? `Shares stock · ${l.pool_name}` : 'Own stock'}
                       </Badge>
                       {!l.is_active ? <Badge tone="danger">Inactive</Badge> : null}
                     </div>
@@ -132,7 +139,7 @@ export function Locations() {
                       {l.address || 'No address'} {l.phone ? `· ${l.phone}` : ''}
                     </div>
                     <div className="text-[11.5px] text-muted">
-                      Team: {l.team.length ? l.team.join(', ') : 'Owner only'}
+                      Who works here: {l.team.length ? l.team.join(', ') : 'owner only'}
                       <button
                         className="ml-2 text-accent font-semibold underline-offset-2 hover:underline"
                         onClick={() => setTeamFor(l.id)}
@@ -169,8 +176,8 @@ export function Locations() {
           {pools.length === 0 ? (
             <Card>
               <EmptyState
-                title="No shared pools yet"
-                body="A shared pool lets several counters draw from one quantity. Every sale still records the counter that made it, while stock is deducted once."
+                title="You probably do not need this"
+                body="Only use a shared pool if two counters physically sell from the same pile of goods. In every other case let each counter keep its own stock — that is what you assign and settle."
                 action={<button className="btn btn-primary" onClick={() => setPoolOpen(true)}>Create a pool</button>}
               />
             </Card>
@@ -252,11 +259,16 @@ export function Locations() {
             </div>
           </div>
           <div>
-            <label className="label">Stock mode</label>
+            <label className="label">How does this counter get its stock?</label>
             <select className="field" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-              <option value="independent">Independent stock (receives its own transfers)</option>
-              <option value="shared_pool">Draws on a shared stock pool</option>
+              <option value="independent">Its own stock — I give it goods from the shop</option>
+              <option value="shared_pool">Shares one pile of stock with other counters</option>
             </select>
+            <div className="text-[11px] text-muted mt-1.5">
+              {mode === 'independent'
+                ? 'Recommended. You hand this counter its own goods, each with its own cost, and it reports what it sold.'
+                : 'Use only if two counters genuinely sell from the same physical pile. Sales still record which counter sold.'}
+            </div>
           </div>
           {mode === 'shared_pool' ? (
             <div>
