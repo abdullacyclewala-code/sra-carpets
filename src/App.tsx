@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { HashRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureSystemBootstrap, getBusinessSettings, db } from './db/dexie'
+import { repairMissingHolderKeys } from './services/syncPull'
 import { useAppStore } from './store/appStore'
 import { Layout } from './components/Layout'
 import { Login } from './pages/Login'
@@ -32,6 +33,9 @@ export default function App() {
     void (async () => {
       try {
         await ensureSystemBootstrap()
+        // a device that pulled stock before the holder-key fix would still show
+        // an empty shop; repairing on start costs nothing and cannot overwrite
+        await repairMissingHolderKeys().catch(() => 0)
         const settings = await getBusinessSettings()
         setSettings(settings)
         setReady(true)

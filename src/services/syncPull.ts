@@ -79,6 +79,28 @@ function ts(row: Record<string, unknown>): string {
   return typeof v === 'string' ? v : ''
 }
 
+/**
+ * Early builds stored downloaded balances without their holder key, so those
+ * rows never matched any location and the shop looked empty. Fill in the key
+ * from the row's own columns. Safe to run on every start: rows that already
+ * have a key are left exactly as they are.
+ */
+export async function repairMissingHolderKeys(targetDb: SraCarpetsDatabase = db): Promise<number> {
+  const rows = await targetDb.stock_balances.toArray()
+  let fixed = 0
+  for (const row of rows) {
+    if (row.holder_key) continue
+    const rebuilt = withHolderKey(row as unknown as Record<string, unknown>) as unknown as {
+      holder_key?: string
+    }
+    if (rebuilt.holder_key) {
+      await targetDb.stock_balances.put({ ...row, holder_key: rebuilt.holder_key })
+      fixed++
+    }
+  }
+  return fixed
+}
+
 export async function runPullDown(
   targetDb: SraCarpetsDatabase = db,
   client: SupabaseClient | null
