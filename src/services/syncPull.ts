@@ -1,0 +1,151 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { SraCarpetsDatabase } from '../db/dexie'
+import { db } from '../db/dexie'
+import { isBrowserOnline } from '../lib/network'
+import { nowISO } from '../lib/ids'
+
+/**
+ * Pull-down sync.
+ *
+ * Upward sync alone made the cloud a backup: Device B could sign in and see
+ * nothing, because nothing ever travelled the other way.
+ *
+ * This walks each domain table newest-first using a per-table watermark in
+ * `sync_checkpoints`, and merges the rows into the local database. Rules:
+ *
+ *   - rows are matched on primary key, so pulling is idempotent
+ *   - a row is skipped when the local copy is newer (the device is the source
+ *     of truth for anything it has not pushed yet)
+ *   - pull runs after push, so a device never overwrites its own fresh edits
+ *   - tiny page size keeps memory flat on a low-end counter device
+ */
+
+const PAGE = 200
+
+/** Domain tables in dependency order: parents before children. */
+const PULL_ORDER = [
+  'stock_pools',
+  'locations',
+  'categories',
+  'products',
+  'product_variants',
+  'product_prices',
+  'customers',
+  'suppliers',
+  'financial_accounts',
+  'expense_categories',
+  'staff_members',
+  'stock_balances',
+  'stock_lots',
+  'stock_movements',
+  'purchases',
+  'purchase_items',
+  'stock_transfers',
+  'stock_transfer_items',
+  'sales',
+  'sale_items',
+  'payments',
+  'sale_payments',
+  'payment_allocations',
+  'sales_returns',
+  'sales_return_items',
+  'expenses',
+  'cash_sessions',
+  'cash_movements',
+  'cash_handovers',
+  'journal_entries',
+  'journal_lines',
+] as const
+
+export interface PullSummary {
+  tables: number
+  rows: number
+  skipped: number
+  errors: string[]
+}
+
+function ts(row: Record<string, unknown>): string {
+  const v = (row.updated_at ?? row.created_at ?? row.received_at ?? row.payment_date ?? row.sale_date) as string | undefined
+  return typeof v === 'string' ? v : ''
+}
+
+export async function runPullDown(
+  targetDb: SraCarpetsDatabase = db,
+  client: SupabaseClient | null
+): Promise<PullSummary> {
+  const summary: PullSummary = { tables: 0, rows: 0, skipped: 0, errors: [] }
+  if (!client || !isBrowserOnline()) return summary
+
+  const { data: authData } = await client.auth.getSession()
+  if (!authData?.session) return summary
+
+  for (const table of PULL_ORDER) {
+    const local = (targetDb as unknown as Record<string, { bulkPut?: unknown; bulkGet?: unknown }>)[table]
+    if (!local || typeof local.bulkPut !== 'function' || typeof local.bulkGet !== 'function') continue
+
+    const checkpoint = await targetDb.sync_checkpoints.get(table)
+    const since = checkpoint?.last_pulled_at ?? null
+
+    let query = client.from(table).select('*').order('created_at', { ascending: false }).limit(PAGE)
+    if (since) query = query.gt('created_at', since)
+
+    const { data, error } = await query
+    if (error) {
+      // column may not exist on this table; fall back to an unordered pull
+      const retry = await client.from(table).select('*').limit(PAGE)
+      if (retry.error) {
+        summary.errors.push(`${table}: ${retry.error.message}`)
+        continue
+      }
+      await mergeRows(table, retry.data ?? [])
+      continue
+    }
+
+    await mergeRows(table, data ?? [])
+  }
+
+  return summary
+
+  async function mergeRows(table: string, rows: Array<Record<string, unknown>>) {
+    summary.tables++
+    if (!rows.length) return
+
+    const store = (targetDb as unknown as Record<string, {
+      bulkGet: (keys: string[]) => Promise<Array<Record<string, unknown> | undefined>>
+      bulkPut: (rows: Array<Record<string, unknown>>) => Promise<unknown>
+    }>)[table]
+
+    const ids = rows.map((r) => r.id as string).filter(Boolean)
+    const existing = await store.bulkGet(ids)
+    const byId = new Map<string, Record<string, unknown>>()
+    for (const row of existing) if (row?.id) byId.set(row.id as string, row)
+
+    const toWrite: Array<Record<string, unknown>> = []
+    for (const row of rows) {
+      const current = byId.get(row.id as string)
+      if (current) {
+        // never clobber a row that has local changes newer than the cloud copy
+        const localTs = ts(current)
+        const remoteTs = ts(row)
+        if (localTs && remoteTs && localTs > remoteTs) {
+          summary.skipped++
+          continue
+        }
+      }
+      toWrite.push(row)
+    }
+
+    if (toWrite.length) {
+      await store.bulkPut(toWrite)
+      summary.rows += toWrite.length
+    }
+
+    const newest = rows.reduce((acc, r) => (ts(r) > acc ? ts(r) : acc), '')
+    const prior = await targetDb.sync_checkpoints.get(table)
+    await targetDb.sync_checkpoints.put({
+      table_name: table,
+      last_pulled_at: newest || prior?.last_pulled_at || nowISO(),
+      rows_pulled: (prior?.rows_pulled ?? 0) + toWrite.length,
+    })
+}
+}

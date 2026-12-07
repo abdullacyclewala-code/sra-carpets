@@ -114,6 +114,7 @@ export class SraCarpetsDatabase extends Dexie {
   audit_logs!: Table<AuditLog, string>
   sync_outbox!: Table<SyncOutboxItem, string>
   sync_conflicts!: Table<SyncConflict, string>
+  sync_checkpoints!: Table<{ table_name: string; last_pulled_at: string; rows_pulled: number }, string>
   backup_logs!: Table<BackupLog, string>
   app_meta!: Table<AppMetaRow, string>
   sequences!: Table<LocalSequenceRow, string>
@@ -123,6 +124,11 @@ export class SraCarpetsDatabase extends Dexie {
     super(name)
     this.version(1).stores(SCHEMA_V1)
     this.version(2).stores(SCHEMA_V2)
+    // v3: pull-down watermark per table, so Device B knows what it has already taken
+    this.version(3).stores({
+      ...SCHEMA_V2,
+      sync_checkpoints: 'table_name, last_pulled_at',
+    })
   }
 }
 

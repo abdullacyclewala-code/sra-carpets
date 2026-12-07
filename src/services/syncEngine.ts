@@ -8,6 +8,7 @@ import { markOutboxFailed, markOutboxSynced } from './audit'
 import { nextInvoiceNumber } from './sequences'
 import { buildSyncPayload } from './syncPayload'
 import { queueBootstrapRecords } from './syncBootstrap'
+import { runPullDown } from './syncPull'
 
 export function buildSupabaseClient(): SupabaseClient | null {
   const cfg = supabaseConfig()
@@ -27,6 +28,9 @@ export interface SyncRunSummary {
   failed: number
   conflicts: number
   remaining: number
+  /** rows received from the cloud onto this device */
+  pulled?: number
+  pulledTables?: number
 }
 
 /**
@@ -101,6 +105,17 @@ export async function runSync(
   }
 
   summary.remaining = await targetDb.sync_outbox.where('status').anyOf('pending', 'failed').count()
+
+  // Pull after push: another device's bills arrive here, and a device never
+  // overwrites a row it has newer local edits for.
+  try {
+    const pulled = await runPullDown(targetDb, client)
+    summary.pulled = pulled.rows
+    summary.pulledTables = pulled.tables
+  } catch {
+    summary.pulled = 0
+  }
+
   await targetDb.app_meta.put({ key: 'last_sync_at', value: nowISO(), updated_at: nowISO() })
   return summary
 }
@@ -121,6 +136,20 @@ async function pushItem(
     p_payload: payload,
   })
   if (error) {
+    // Another device already owns this invoice number or SKU. The server is the
+    // only place that can arbitrate, so ask it for the next free one, rename
+    // the local row and let the retry land. The local reference is kept, so the
+    // counter's paperwork still matches.
+    if (/duplicate key value/i.test(error.message)) {
+      const renumbered = await resolveDuplicateNumber(payload, error.message, client, targetDb)
+      if (renumbered) {
+        const retryPayload = await buildSyncPayload(actionType, payload, targetDb)
+        const retry = await client.rpc(fn, { p_idempotency_key: idempotencyKey, p_payload: retryPayload })
+        if (!retry.error) return 'synced'
+        await markOutboxFailed(idempotencyKeyFor(idempotencyKey), retry.error.message, false, targetDb).catch(() => undefined)
+        throw new Error(retry.error.message)
+      }
+    }
     await markOutboxFailed(idempotencyKeyFor(idempotencyKey), error.message, false, targetDb).catch(() => undefined)
     throw new Error(error.message)
   }
@@ -176,6 +205,71 @@ async function pushItem(
 
 function idempotencyKeyFor(k: string): string {
   return k
+}
+
+/**
+ * Reassign a number the server rejected, then let the caller retry.
+ * Returns true when a rename was applied.
+ */
+async function resolveDuplicateNumber(
+  payload: Record<string, unknown>,
+  message: string,
+  client: SupabaseClient,
+  targetDb: SraCarpetsDatabase
+): Promise<boolean> {
+  // --- invoice number collision ---
+  if (/sales_invoice_number_key/i.test(message) || /invoice_number/i.test(message)) {
+    const sale = (payload.sale ?? {}) as Record<string, unknown>
+    const saleId = sale.id as string | undefined
+    if (!saleId) return false
+
+    const settings = await getBusinessSettings(targetDb)
+    const prefix = (settings.invoice_prefix ?? 'SRA').replace(/\/$/, '')
+    const fiscalYear = settings.fiscal_year ?? '2026-27'
+
+    const { data, error } = await client.rpc('rpc_assign_invoice_number', {
+      p_sale_id: saleId,
+      p_prefix: prefix,
+      p_fiscal_year: fiscalYear,
+    })
+    if (error || !data) return false
+
+    const assigned = data as string
+    // keep the local reference so the printed memo and the cloud agree
+    const localRef = (sale.local_receipt_ref as string | undefined) ?? (sale.invoice_number as string | undefined) ?? null
+    await targetDb.sales.update(saleId, {
+      invoice_number: assigned,
+      local_receipt_ref: localRef,
+    } as never)
+    return true
+  }
+
+  // --- SKU collision ---
+  if (/products_sku_key/i.test(message) || /variant_sku/i.test(message)) {
+    const product = (payload.product ?? payload.variant) as Record<string, unknown> | undefined
+    if (!product) return false
+    const sku = (product.sku ?? product.variant_sku) as string | undefined
+    const id = (product.id ?? product.product_id) as string | undefined
+    if (!sku || !id) return false
+
+    const series = sku.replace(/\d+$/, '')
+    const { data, error } = await client.rpc('rpc_assign_sku', { p_series: series, p_owner_id: id })
+    if (error || !data) return false
+
+    const fresh = data as string
+    if (payload.product) {
+      await targetDb.products.update(id, { sku: fresh } as never)
+      const variants = (payload.variants as Array<Record<string, unknown>> | undefined) ?? []
+      if (variants.length === 1) {
+        await targetDb.product_variants.update(variants[0].id as string, { variant_sku: fresh } as never)
+      }
+    } else if (payload.variant) {
+      await targetDb.product_variants.update(id, { variant_sku: fresh } as never)
+    }
+    return true
+  }
+
+  return false
 }
 
 const ACTION_RPC: Record<string, string> = {

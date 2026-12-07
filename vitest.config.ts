@@ -6,5 +6,7 @@ export default defineConfig({
     globals: false,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
     testTimeout: 30000,
+    // small CI runners run out of memory forking one worker per file
+    fileParallelism: false,
   },
 })

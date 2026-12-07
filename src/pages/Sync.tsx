@@ -60,8 +60,11 @@ export function SyncPage() {
                   setSummary(res)
                   if (!isCloudConfigured()) {
                     toast('info', 'No cloud project connected. Records stay safe on this device — connect Supabase in Settings.')
-                  } else if (res.synced > 0) {
-                    toast('success', `Synced ${res.synced} record(s).`)
+                  } else if (res.synced > 0 || (res.pulled ?? 0) > 0) {
+                    const bits: string[] = []
+                    if (res.synced > 0) bits.push(`sent ${res.synced}`)
+                    if ((res.pulled ?? 0) > 0) bits.push(`received ${res.pulled}`)
+                    toast('success', `Sync complete — ${bits.join(', ')} record(s).`)
                   } else if (res.conflicts > 0) {
                     toast('warning', `${res.conflicts} conflict(s) need review.`)
                   } else {
