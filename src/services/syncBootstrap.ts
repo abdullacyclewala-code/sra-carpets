@@ -74,12 +74,17 @@ export async function queueBootstrapRecords(targetDb: SraCarpetsDatabase = db): 
     })
   }
 
-  // The business settings row carries invoice numbering and tax config.
+  // The business settings carry invoice numbering and tax config. The server
+  // keeps this as a key/value row in app_settings rather than its own table.
   const settings = await getBusinessSettings(targetDb)
   if (settings) {
     push('upsert_location', 'business-settings:default', {
-      table: 'business_settings',
-      row: { ...settings, updated_at: nowISO() },
+      table: 'app_settings',
+      row: {
+        key: 'business_settings',
+        value: settings,
+        updated_at: nowISO(),
+      },
     })
   }
 
