@@ -113,6 +113,19 @@ BEGIN
     IF array_length(v_vals, 1) IS NULL THEN CONTINUE; END IF;
 
     -- conflict target: the primary key when present, else plain insert
+    IF NOT (v_row ? 'id') AND v_table = 'app_settings' AND v_row ? 'key' THEN
+      -- app_settings is keyed by a text key, not a uuid id
+      EXECUTE format(
+        'INSERT INTO public.app_settings AS t (%s) SELECT %s FROM jsonb_populate_record(NULL::public.app_settings, $1) r
+         ON CONFLICT (key) DO UPDATE SET %s',
+        array_to_string(v_vals, ', '),
+        array_to_string(v_vals, ', '),
+        array_to_string(ARRAY(SELECT format('%I = EXCLUDED.%I', c, c) FROM unnest(v_vals) AS c WHERE c <> 'key'), ', ')
+      ) USING v_args;
+      v_accepted := v_accepted + 1;
+      CONTINUE;
+    END IF;
+
     IF v_row ? 'id' THEN
       EXECUTE format(
         'INSERT INTO public.%I AS t (%s) SELECT %s FROM jsonb_populate_record(NULL::public.%I, $1) r

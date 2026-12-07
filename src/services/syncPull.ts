@@ -86,22 +86,31 @@ export async function runPullDown(
     const checkpoint = await targetDb.sync_checkpoints.get(table)
     const since = checkpoint?.last_pulled_at ?? null
 
-    let query = client.from(table).select('*').order('created_at', { ascending: false }).limit(PAGE)
-    if (since) query = query.gt('created_at', since)
+    // Not every table has created_at, and RLS returns [] rather than an error
+    // for rows this account cannot see. Try the ordered pull, then a plain one.
+    let rows: Array<Record<string, unknown>> = []
+    let lastError: string | null = null
 
-    const { data, error } = await query
-    if (error) {
-      // column may not exist on this table; fall back to an unordered pull
-      const retry = await client.from(table).select('*').limit(PAGE)
-      if (retry.error) {
-        summary.errors.push(`${table}: ${retry.error.message}`)
-        continue
+    for (const attempt of ['ordered', 'plain'] as const) {
+      let query = client.from(table).select('*')
+      if (attempt === 'ordered') query = query.order('created_at', { ascending: false })
+      const limited = query.limit(PAGE)
+      const filtered = since && attempt === 'ordered' ? limited.gt('created_at', since) : limited
+      const { data, error } = await filtered
+      if (!error && Array.isArray(data)) {
+        rows = data as Array<Record<string, unknown>>
+        lastError = null
+        break
       }
-      await mergeRows(table, retry.data ?? [])
+      lastError = error?.message ?? null
+    }
+
+    if (lastError) {
+      summary.errors.push(`${table}: ${lastError}`)
       continue
     }
 
-    await mergeRows(table, data ?? [])
+    await mergeRows(table, rows)
   }
 
   return summary
