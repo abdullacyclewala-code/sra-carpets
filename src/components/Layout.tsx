@@ -88,8 +88,6 @@ export function Layout() {
   const isOwner = staff?.role === 'owner'
   const moreItems = MORE.filter((m) => !('ownerOnly' in m) || !m.ownerOnly || isOwner)
 
-  // these screens carry a sticky save bar of their own
-  const hasActionBar = /^\/sales\/new|^\/inventory\/bulk/.test(path)
 
   // close the sheet whenever the route changes
   useEffect(() => {
@@ -184,6 +182,13 @@ export function Layout() {
           <div className="ml-auto flex items-center gap-1.5">
             <StatusPill online={effectiveOnline} pending={pendingCount ?? 0} conflicts={conflictCount ?? 0} />
             <button
+              className="lg:hidden w-10 h-10 rounded-xl bg-panel border border-line flex items-center justify-center text-muted active:scale-95 transition"
+              onClick={() => setSheetOpen(true)}
+              aria-label="More options"
+            >
+              <LayoutGrid size={17} />
+            </button>
+            <button
               className="w-10 h-10 rounded-xl bg-panel border border-line flex items-center justify-center text-muted active:scale-95 transition"
               onClick={() => void handleSync()}
               disabled={syncing}
@@ -199,49 +204,28 @@ export function Layout() {
         </main>
       </div>
 
-      {/* ---------- floating new-bill button ----------
-          Screens with their own sticky action bar (a bill being built, a bulk
-          entry) set that bar 84px up, so the button steps out of the way. */}
-      {!hasActionBar ? (
-        <button
-          onClick={() => navigate('/sales/new')}
-          className="lg:hidden fixed right-4 bottom-[82px] z-30 h-[52px] pl-4 pr-5 rounded-full bg-accent text-[#14243a] font-bold text-[14.5px] shadow-xl shadow-black/60 ring-4 ring-page flex items-center gap-2 active:scale-95 transition no-print"
-          aria-label="New bill"
-        >
-          <Plus size={20} strokeWidth={2.6} /> Bill
-        </button>
-      ) : null}
 
       {/* ---------- bottom tabs ---------- */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-navy-deep/98 backdrop-blur border-t border-line safe-bottom no-print">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-navy-deep border-t border-line safe-bottom no-print">
         <div className="grid grid-cols-5">
-          {TABS.map((t) => {
-            const active = t.end ? path === t.to : path.startsWith(t.to)
-            return (
-              <NavLink
-                key={t.to}
-                to={t.to}
-                className={clsx(
-                  'flex flex-col items-center justify-center gap-1 py-2.5 min-h-[60px] transition-colors',
-                  active ? 'text-accent' : 'text-muted'
-                )}
-              >
-                <t.icon size={21} strokeWidth={active ? 2.4 : 1.9} />
-                <span className="text-[10.5px] font-semibold">{t.label}</span>
-              </NavLink>
-            )
-          })}
-          <button
-            onClick={() => setSheetOpen(true)}
-            className={clsx(
-              'flex flex-col items-center justify-center gap-1 py-2.5 min-h-[60px] transition-colors',
-              sheetOpen ? 'text-accent' : 'text-muted'
-            )}
-          >
-            <LayoutGrid size={21} strokeWidth={1.9} />
-            <span className="text-[10.5px] font-semibold">More</span>
-          </button>
+          {[TABS[0], TABS[1]].map((t) => (
+            <TabButton key={t.to} to={t.to} label={t.label} icon={t.icon} active={t.end ? path === t.to : path.startsWith(t.to)} />
+          ))}
+          {/* the middle slot is the raised bill button */}
+          <div aria-hidden />
+          {[TABS[2], TABS[3]].map((t) => (
+            <TabButton key={t.to} to={t.to} label={t.label} icon={t.icon} active={path.startsWith(t.to)} />
+          ))}
         </div>
+
+        {/* the one action performed all day, raised into the bar itself */}
+        <button
+          onClick={() => navigate('/sales/new')}
+          className="absolute left-1/2 -translate-x-1/2 -top-5 w-[58px] h-[58px] rounded-full bg-accent text-[#14243a] shadow-lg shadow-black/50 ring-4 ring-navy-deep flex items-center justify-center active:scale-95 transition no-print"
+          aria-label="New bill"
+        >
+          <Plus size={28} strokeWidth={2.8} />
+        </button>
       </nav>
 
       {/* ---------- more sheet ---------- */}
@@ -324,5 +308,30 @@ function StatusPill({ online, pending, conflicts }: { online: boolean; pending: 
     <span className="badge badge-success" title="Everything is backed up">
       <Wifi size={12} /> Saved
     </span>
+  )
+}
+
+function TabButton({
+  to,
+  label,
+  icon: Icon,
+  active,
+}: {
+  to: string
+  label: string
+  icon: typeof House
+  active: boolean
+}) {
+  return (
+    <NavLink
+      to={to}
+      className={clsx(
+        'flex flex-col items-center justify-center gap-1 py-2.5 min-h-[62px] transition-colors',
+        active ? 'text-accent' : 'text-muted'
+      )}
+    >
+      <Icon size={21} strokeWidth={active ? 2.4 : 1.9} />
+      <span className="text-[10.5px] font-semibold">{label}</span>
+    </NavLink>
   )
 }
