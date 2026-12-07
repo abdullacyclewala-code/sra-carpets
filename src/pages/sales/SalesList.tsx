@@ -164,6 +164,8 @@ export function SalesList() {
                     <div className="text-[11px] text-muted mt-0.5">
                       {b.invoice_number ?? b.local_receipt_ref} · {b.sale_date}
                       {!isToday(b.sale_date) ? '' : ' · today'}
+                      {' · rung at '}
+                      <span className="text-ink font-medium">{b.counter_name}</span>
                     </div>
                   </div>
                   <div className="text-right shrink-0">

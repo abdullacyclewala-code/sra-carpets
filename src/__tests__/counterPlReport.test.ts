@@ -127,3 +127,23 @@ describe("each counter's own profit, and the shop's margin on it", () => {
     expect(rows.find((r) => r.location_id === counter)!.owes_shop).toBe(750)
   })
 })
+
+describe('whose sale is it — the shop must never claim a counter bill', () => {
+  it('the ₹1,500 bill belongs to the counter, and the shop rang none', async () => {
+    const counter = await day(null)
+    const bills = await db.sales.toArray()
+    expect(bills).toHaveLength(1)
+    expect(bills[0].location_id).toBe(counter)
+    expect(bills[0].grand_total).toBe(1500)
+
+    // the main shop rang nothing at all
+    expect(bills.filter((b) => b.location_id === SYSTEM_IDS.MAIN_SHOP_LOC)).toHaveLength(0)
+
+    // and the dashboard's headline is the whole firm, not the shop alone
+    const rows = await locationReport(todayRange(), db)
+    expect(rows.find((r) => r.location_id === SYSTEM_IDS.MAIN_SHOP_LOC)!.sales_total).toBe(0)
+    expect(rows.find((r) => r.location_id === counter)!.sales_total).toBe(1500)
+    const metrics = await dashboardMetrics(todayRange(), db)
+    expect(metrics.net_sales).toBe(1500)
+  })
+})

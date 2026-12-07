@@ -43,6 +43,13 @@ function greeting(): string {
 export function Dashboard() {
   const staff = useAppStore((s) => s.currentStaff)
   const location = useAppStore((s) => s.currentLocation)
+  // every place that can ring a bill, so the headline never pretends to be
+  // the shop alone when the money came from a counter
+  const allLocations = useLiveQuery(
+    () => db.locations.filter((l) => l.is_active).toArray(),
+    [],
+    [] as Array<{ id: string; name: string; location_type: string; is_active: boolean }>
+  )
   const navigate = useNavigate()
   const [range, setRange] = useState<'today' | 'month'>('today')
 
@@ -145,7 +152,15 @@ export function Dashboard() {
         </div>
 
         <div className="mt-4 relative">
-          <div className="text-[11.5px] text-muted font-medium">Total sales</div>
+          <div className="text-[11.5px] text-muted font-medium">
+            {(() => {
+              // One honest caption: this figure is every counter plus the shop.
+              // Calling it "the shop's sales" is what makes ₹1,500 look wrong.
+              const counters = allLocations.filter((l) => l.location_type === 'counter' && l.is_active)
+              if (!counters.length) return 'Total sales · the shop'
+              return `Total sales · the shop + ${counters.length} counter${counters.length === 1 ? '' : 's'}`
+            })()}
+          </div>
           <div className="text-[34px] font-bold text-ink tracking-tight leading-none mt-1 mono">
             {m ? rupee(m.net_sales) : '—'}
           </div>
