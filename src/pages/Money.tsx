@@ -44,6 +44,96 @@ export function MoneyPage() {
   )
 }
 
+/**
+ * What the shop holds right now. Daily in/out says how the day went; this says
+ * what is in the drawer and in GPay at this moment, which is the number the
+ * owner reconciles against.
+ */
+function MoneyPosition() {
+  const live = useLiveQuery(async () => {
+    const [balances, accounts, customers, suppliers, sales, purchases] = await Promise.all([
+      accountBalances(),
+      db.financial_accounts.toArray(),
+      db.customers.toArray(),
+      db.suppliers.toArray(),
+      db.sales.toArray(),
+      db.purchases.toArray(),
+    ])
+    const byId = new Map(balances.map((b) => [b.account_id, b.balance]))
+    const sum = (types: string[]) =>
+      money(
+        accounts
+          .filter((a) => types.includes(a.account_type))
+          .reduce((n, a) => n + (byId.get(a.id) ?? 0), 0)
+      )
+    // Trade dues plus any opening figure the owner entered: both sit in these
+    // two accounts, so the panel and the books can never disagree.
+    const owedByCustomers = money(
+      Math.max(
+        0,
+        sales.reduce((n, x) => n + (x.status === 'posted' ? x.balance_due ?? 0 : 0), 0) +
+          (byId.get(SYSTEM_IDS.ACC_AR) ?? 0)
+      )
+    )
+    const owedToParties = money(
+      purchases.reduce((n, x) => n + (x.balance_payable ?? 0), 0) +
+        Math.abs(byId.get(SYSTEM_IDS.ACC_AP) ?? 0)
+    )
+    return {
+      cash: sum(['cash_drawer']),
+      upi: sum(['upi']),
+      bank: sum(['bank']),
+      owedByCustomers,
+      owedToParties,
+      customerCount: customers.length,
+      supplierCount: suppliers.length,
+    }
+  }, [], undefined)
+
+  if (!live) return null
+  return (
+    <Card padded={false}>
+      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">
+        What you hold right now
+      </div>
+      <div className="grid grid-cols-3 gap-px bg-line">
+        <div className="bg-panel px-3 py-3">
+          <div className="text-[10.5px] text-muted leading-none">Cash in hand</div>
+          <div className="text-[17px] font-bold text-ink mono mt-1.5">
+            <Money value={live.cash} />
+          </div>
+        </div>
+        <div className="bg-panel px-3 py-3">
+          <div className="text-[10.5px] text-muted leading-none">GPay / UPI</div>
+          <div className="text-[17px] font-bold text-accent mono mt-1.5">
+            <Money value={live.upi} />
+          </div>
+        </div>
+        <div className="bg-panel px-3 py-3">
+          <div className="text-[10.5px] text-muted leading-none">Bank</div>
+          <div className="text-[17px] font-bold text-ink mono mt-1.5">
+            <Money value={live.bank} />
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-px bg-line border-t border-line">
+        <div className="bg-panel px-3 py-2.5">
+          <div className="text-[10.5px] text-muted">Customers owe you</div>
+          <div className="text-[14px] font-semibold text-success mono">
+            <Money value={live.owedByCustomers} />
+          </div>
+        </div>
+        <div className="bg-panel px-3 py-2.5">
+          <div className="text-[10.5px] text-muted">You owe parties</div>
+          <div className="text-[14px] font-semibold text-danger mono">
+            <Money value={live.owedToParties} />
+          </div>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
 function Overview() {
   const today = useMemo(() => todayRange(), [])
   const month = useMemo(() => monthRange(), [])
@@ -68,6 +158,7 @@ function Overview() {
 
   return (
     <div className="space-y-3">
+      <MoneyPosition />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Cash in (today)" value={<Money value={todayFlow?.cash_in ?? 0} />} hint={`Out ₹${formatNum(todayFlow?.cash_out ?? 0)}`} />
         <Stat label="UPI in (today)" value={<Money value={todayFlow?.upi_in ?? 0} />} hint="Check against your UPI statement" />

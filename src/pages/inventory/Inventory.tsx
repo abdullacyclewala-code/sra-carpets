@@ -37,6 +37,7 @@ interface Row {
 export function Inventory() {
   const navigate = useNavigate()
   const staff = useAppStore((s) => s.currentStaff)
+  const isOwner = staff?.role === 'owner'
   const location = useAppStore((s) => s.currentLocation)
   const toast = useAppStore((s) => s.toast)
 
@@ -235,8 +236,10 @@ export function Inventory() {
           <div className="text-[16px] font-bold text-ink mono mt-1">{formatNum(summary.pieces)}</div>
         </div>
         <div className="card px-3 py-2.5">
-          <div className="text-[10.5px] text-muted leading-none">Retail value</div>
-          <div className="text-[16px] font-bold text-accent mono mt-1">{rupee(summary.value)}</div>
+          <div className="text-[10.5px] text-muted leading-none">{isOwner ? 'Retail value' : 'On the shelf'}</div>
+          <div className="text-[16px] font-bold text-accent mono mt-1">
+            {isOwner ? rupee(summary.value) : formatNum(summary.count)}
+          </div>
         </div>
       </div>
 

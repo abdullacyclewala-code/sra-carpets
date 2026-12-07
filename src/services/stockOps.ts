@@ -224,7 +224,17 @@ export async function postOpeningStock(
 export interface TransferInput {
   from_location_id: string
   to_location_id: string
-  items: Array<{ variant_id: string; qty: number; unit: StockUnit; roll_id?: string | null }>
+  items: Array<{
+    variant_id: string
+    qty: number
+    unit: StockUnit
+    roll_id?: string | null
+    /**
+     * What the counter pays for this line. The owner sets it above the shop's
+     * cost; it becomes the counter's cost of goods so its profit is real.
+     */
+    counter_unit_cost?: number | null
+  }>
   reason?: string
 }
 
@@ -366,6 +376,17 @@ export async function dispatchTransfer(
         targetDb
       )
 
+      const counterCost = item.counter_unit_cost ?? null
+      if (counterCost !== null && counterCost < 0) {
+        throw new BusinessRuleError('The counter price cannot be negative.')
+      }
+      if (counterCost !== null && avgCost !== null && counterCost + 0.004 < avgCost) {
+        throw new BusinessRuleError(
+          `The counter price (₹${counterCost.toFixed(2)}) is below what this item cost the shop (₹${avgCost.toFixed(2)}). ` +
+            'Raise it, or leave it blank to send at cost.'
+        )
+      }
+
       const ti: StockTransferItem = {
         id: uuid(),
         transfer_id: transferId,
@@ -376,6 +397,7 @@ export async function dispatchTransfer(
         discrepancy_qty: 0,
         unit: variant.base_unit,
         unit_cost_snapshot: avgCost ?? null,
+        counter_unit_cost: counterCost,
       }
       await targetDb.stock_transfer_items.put(ti)
     }
@@ -513,8 +535,12 @@ export async function receiveTransfer(
             sourceType: 'transfer',
             sourceId: transfer.id,
             qty: received,
-            unitCost: item.unit_cost_snapshot ?? null,
-            isProvisional: item.unit_cost_snapshot === null || item.unit_cost_snapshot === undefined,
+            // the counter's cost is what the owner charged it, which already
+            // contains the shop's margin; fall back to shop cost when unset
+            unitCost: item.counter_unit_cost ?? item.unit_cost_snapshot ?? null,
+            isProvisional:
+              (item.counter_unit_cost ?? item.unit_cost_snapshot) === null ||
+              (item.counter_unit_cost ?? item.unit_cost_snapshot) === undefined,
           },
           targetDb
         )

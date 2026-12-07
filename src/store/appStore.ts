@@ -55,6 +55,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   setBooted: (v) => set({ booted: v }),
   setSession: ({ staff, location, locations, limits }) => {
     writeStoredSession(staff, location?.id ?? null)
+    // a null staff means "signed out": nothing about the old session may
+    // survive, or the next person silently inherits the owner's access
+    if (!staff) {
+      set({ currentStaff: null, currentLocation: null, accessibleLocations: [], limits: null })
+      return
+    }
     set({ currentStaff: staff, currentLocation: location, accessibleLocations: locations, limits })
   },
   setLocation: (location) => {

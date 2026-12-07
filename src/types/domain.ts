@@ -318,7 +318,14 @@ export interface StockTransferItem {
   received_qty?: number | null
   discrepancy_qty: number
   unit: StockUnit
+  /** the shop's own landed cost, owner-only knowledge */
   unit_cost_snapshot?: number | null
+  /**
+   * What the counter is charged for this line: the shop cost plus the margin
+   * the owner chooses. Becomes the counter's own cost of goods, so a sale at
+   * the counter reports profit against this figure, never the shop's cost.
+   */
+  counter_unit_cost?: number | null
 }
 
 export interface StockCount {

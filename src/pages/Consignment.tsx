@@ -109,6 +109,12 @@ export function Consignment() {
   }, [location?.id], [])
 
   const [giveLines, setGiveLines] = useState<Record<string, string>>({})
+  /**
+   * What the counter is charged for each line. The owner sets this above the
+   * shop's cost; it becomes the counter's own cost of goods, so the counter's
+   * profit is real and the shop's margin is already inside it.
+   */
+  const [counterPrices, setCounterPrices] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
   // ---------- settle ----------
@@ -121,7 +127,15 @@ export function Consignment() {
     const items = Object.entries(giveLines)
       .map(([variant_id, qty]) => {
         const row = (shopStock ?? []).find((s) => s.variant_id === variant_id)
-        return { variant_id, qty: Number(qty), unit: row?.unit ?? ('piece' as StockUnit) }
+        const priceText = counterPrices[variant_id]
+        const counterCost =
+          priceText === undefined || priceText === '' ? null : Number(priceText)
+        return {
+          variant_id,
+          qty: Number(qty),
+          unit: row?.unit ?? ('piece' as StockUnit),
+          counter_unit_cost: counterCost !== null && Number.isFinite(counterCost) ? counterCost : null,
+        }
       })
       .filter((i) => Number.isFinite(i.qty) && i.qty > 0)
 
@@ -131,12 +145,29 @@ export function Consignment() {
     }
     setBusy(true)
     try {
-      await dispatchTransfer(
+      const transfer = await dispatchTransfer(
         { from_location_id: location.id, to_location_id: active.id, items, reason: 'Goods to counter' },
         staff
       )
-      toast('success', `Goods sent to ${active.name}. Their shelf now shows it.`)
+      // The shop hands the goods over in person, so they are received at the
+      // same moment. Leaving them in transit would hide them from the counter
+      // and let the employee sell nothing until someone remembered to settle.
+      const sentItems = await db.stock_transfer_items.where('transfer_id').equals(transfer.id).toArray()
+      try {
+        await receiveTransfer(
+          {
+            transfer_id: transfer.id,
+            lines: sentItems.map((i) => ({ transfer_item_id: i.id, received_qty: i.sent_qty })),
+          },
+          staff
+        )
+      } catch {
+        // if the receipt fails the goods stay in transit and show as pending;
+        // nothing is lost and the counter simply cannot sell them yet
+      }
+      toast('success', `Goods moved to ${active.name}. They can sell it now.`)
       setGiveLines({})
+      setCounterPrices({})
       setActive(null)
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'Could not move this stock.')
@@ -375,7 +406,10 @@ export function Consignment() {
               {mode === 'give' ? (
                 <>
                   <div className="text-[11.5px] text-muted mb-2">
-                    Moving stock from {location?.name ?? 'the shop'} to this counter.
+                    Moving stock from {location?.name ?? 'the shop'} to this counter. Set{' '}
+                    <span className="text-ink font-medium">their cost</span> — your price including the shop's
+                    margin. That becomes what this counter paid, so its profit is worked out correctly. Leave it
+                    blank to send at your own cost.
                   </div>
                   {(shopStock ?? []).length === 0 ? (
                     <div className="text-[12.5px] text-muted py-6 text-center">
@@ -395,12 +429,27 @@ export function Consignment() {
                           <div className="shrink-0">
                             <div className="text-[9px] text-muted text-center mb-0.5">send</div>
                             <input
-                              className="field !min-h-0 !py-1.5 !px-2 w-[68px] text-center text-[14px] font-semibold"
+                              className="field !min-h-0 !py-1.5 !px-2 w-[62px] text-center text-[14px] font-semibold"
                               inputMode="decimal"
                               placeholder="0"
                               value={giveLines[s.variant_id] ?? ''}
                               onChange={(e) =>
                                 setGiveLines((prev) => ({
+                                  ...prev,
+                                  [s.variant_id]: e.target.value.replace(/[^\d.]/g, ''),
+                                }))
+                              }
+                            />
+                          </div>
+                          <div className="shrink-0">
+                            <div className="text-[9px] text-muted text-center mb-0.5">their cost</div>
+                            <input
+                              className="field !min-h-0 !py-1.5 !px-2 w-[74px] text-center text-[14px] font-semibold"
+                              inputMode="decimal"
+                              placeholder="at cost"
+                              value={counterPrices[s.variant_id] ?? ''}
+                              onChange={(e) =>
+                                setCounterPrices((prev) => ({
                                   ...prev,
                                   [s.variant_id]: e.target.value.replace(/[^\d.]/g, ''),
                                 }))

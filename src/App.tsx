@@ -19,6 +19,7 @@ import { Reports } from './pages/Reports'
 import { Staff } from './pages/Staff'
 import { SyncPage } from './pages/Sync'
 import { SettingsPage } from './pages/Settings'
+import { OpeningBalances } from './pages/OpeningBalances'
 import { BulkAdd } from './pages/inventory/BulkAdd'
 import { CreditBook } from './pages/CreditBook'
 import { Consignment } from './pages/Consignment'
@@ -123,6 +124,7 @@ function AppRoutes() {
           <Route path="/reports" element={<Reports />} />
           <Route path="/staff" element={<Staff />} />
           <Route path="/sync" element={<SyncPage />} />
+          <Route path="/opening" element={<OpeningBalances />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route
             path="*"

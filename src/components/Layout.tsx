@@ -21,10 +21,12 @@ import {
   CloudOff,
   Cloud,
   ShieldCheck,
+  Wallet,
 } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { clsx } from 'clsx'
 import { useAppStore } from '../store/appStore'
+import { writeStoredSession } from '../lib/session'
 import { db } from '../db/dexie'
 import { Toasts } from './ui'
 import { isCloudConfigured } from '../lib/network'
@@ -51,11 +53,12 @@ const TABS: Array<{ to: string; label: string; icon: typeof House; end?: boolean
 const MORE = [
   { to: '/sales/new', label: 'New bill', icon: ReceiptText, hint: 'Ring up a sale' },
   { to: '/credit', label: 'Credit book', icon: Landmark, hint: 'Regulars who pay later' },
-  { to: '/consignment', label: 'Counter stock', icon: Store, hint: 'Goods out at front counters' },
+  { to: '/consignment', label: 'Counter stock', icon: Store, hint: 'Goods out at front counters', ownerOnly: true },
   { to: '/purchases', label: 'Purchases', icon: Truck, hint: 'Goods coming in', ownerOnly: true },
   { to: '/reports', label: 'Reports', icon: BarChart3, hint: 'How the shop is doing' },
   { to: '/staff', label: 'Staff & approvals', icon: UserCog, hint: 'People and permissions', ownerOnly: true },
   { to: '/sync', label: 'Cloud & backup', icon: RefreshCw, hint: 'Every device in step' },
+  { to: '/opening', label: 'Opening balances', icon: Wallet, hint: 'Set your cash, GPay and stock once', ownerOnly: true },
   { to: '/settings', label: 'Settings', icon: Settings, hint: 'Shop details', ownerOnly: true },
 ] as const
 
@@ -95,6 +98,9 @@ export function Layout() {
   }, [path])
 
   function signOut() {
+    // clears the saved session as well as the screen, so handing the phone to
+    // a counter employee actually asks for their PIN
+    writeStoredSession(null, null)
     setSession(null as never)
     navigate('/login')
   }

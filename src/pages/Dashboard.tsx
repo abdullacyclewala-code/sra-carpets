@@ -155,10 +155,17 @@ export function Dashboard() {
         </div>
 
         <div className="grid grid-cols-3 gap-2 mt-4 relative">
-          <div className="rounded-xl bg-black/20 px-3 py-2">
-            <div className="text-[10.5px] text-muted">Profit</div>
-            <div className="text-[14.5px] font-bold text-ink mono">{m ? rupee(m.gross_profit, true) : '—'}</div>
-          </div>
+          {isOwner ? (
+            <div className="rounded-xl bg-black/20 px-3 py-2">
+              <div className="text-[10.5px] text-muted">Profit</div>
+              <div className="text-[14.5px] font-bold text-ink mono">{m ? rupee(m.gross_profit, true) : '—'}</div>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-black/20 px-3 py-2">
+              <div className="text-[10.5px] text-muted">Today</div>
+              <div className="text-[14.5px] font-bold text-ink mono">{m ? rupee(m.net_sales, true) : '—'}</div>
+            </div>
+          )}
           <div className="rounded-xl bg-black/20 px-3 py-2">
             <div className="text-[10.5px] text-muted">Bills</div>
             <div className="text-[14.5px] font-bold text-ink mono">{m?.sale_count ?? '—'}</div>
