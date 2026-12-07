@@ -403,7 +403,7 @@ function Approvals() {
             <Card key={a.id}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[13px] font-bold text-navy capitalize">{a.request_type.replace('_', ' ')}</div>
+                  <div className="text-[13px] font-bold text-ink capitalize">{a.request_type.replace('_', ' ')}</div>
                   <div className="text-[12px] text-ink mt-1">{a.reason}</div>
                   <div className="text-[11.5px] text-muted mt-1">
                     Requested by {a.staff_name} · {a.location_name} · {a.created_at.slice(0, 16).replace('T', ' ')}
@@ -481,7 +481,7 @@ function Activity() {
 
   return (
     <Card padded={false}>
-      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Audit log (most recent 200)</div>
+      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Audit log (most recent 200)</div>
       {logs.length === 0 ? (
         <EmptyState title="No activity yet" body="Prices, stock adjustments, returns, cancellations, approvals, cash closes and settings changes are all recorded." />
       ) : (

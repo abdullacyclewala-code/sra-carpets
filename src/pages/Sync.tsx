@@ -181,7 +181,7 @@ export function SyncPage() {
       {tab === 'device' ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <Card>
-            <h2 className="text-[13px] font-bold text-navy mb-2">This device</h2>
+            <h2 className="text-[13px] font-bold text-ink mb-2">This device</h2>
             <div className="space-y-1.5 text-[12.5px]">
               <div className="flex justify-between"><span className="text-muted">Device code</span><span className="mono">{device.code}</span></div>
               <div className="flex justify-between">
@@ -214,7 +214,7 @@ export function SyncPage() {
             </div>
           </Card>
           <Card>
-            <h2 className="text-[13px] font-bold text-navy mb-2">Cloud connection</h2>
+            <h2 className="text-[13px] font-bold text-ink mb-2">Cloud connection</h2>
             {config ? (
               <div className="space-y-2">
                 <div className="text-[12.5px] space-y-1">
@@ -254,7 +254,7 @@ function Recovery() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Export full backup</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Export full backup</h2>
         <p className="text-[12px] text-muted mb-3">
           A JSON backup of every table, with record count, checksum and a journal reconciliation snapshot. A browser cache is not a
           backup — download one regularly and test a restore.
@@ -277,7 +277,7 @@ function Recovery() {
         </button>
       </Card>
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Restore from backup</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Restore from backup</h2>
         <p className="text-[12px] text-muted mb-2">
           The checksum is verified before anything is written. Corrupted or tampered files are rejected outright and your current
           data stays untouched.

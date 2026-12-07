@@ -16,7 +16,7 @@ export function PageHeader({
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
       <div>
-        <h1 className="text-[19px] font-bold text-navy leading-tight">{title}</h1>
+        <h1 className="text-[19px] font-bold text-ink leading-tight">{title}</h1>
         {subtitle ? <p className="text-[12.5px] text-muted mt-0.5">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
@@ -48,7 +48,7 @@ export function Stat({
   tone?: 'default' | 'success' | 'warning' | 'danger'
 }) {
   const toneClass =
-    tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : tone === 'danger' ? 'text-danger' : 'text-navy'
+    tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : tone === 'danger' ? 'text-danger' : 'text-ink'
   return (
     <div className="card px-4 py-3">
       <div className="stat-label">{label}</div>
@@ -152,13 +152,13 @@ export function Modal({
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-[#0d1a2b]/45 p-3 sm:p-8 overflow-y-auto no-print">
       <div
         ref={ref}
-        className="bg-white border border-line rounded-[3px] w-full shadow-xl"
+        className="bg-panel border border-line rounded-2xl w-full shadow-xl"
         style={{ maxWidth: width }}
         role="dialog"
         aria-label={title}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-line">
-          <h2 className="text-[15px] font-bold text-navy">{title}</h2>
+          <h2 className="text-[15px] font-bold text-ink">{title}</h2>
           <button className="btn-ghost btn !p-1" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
@@ -173,19 +173,19 @@ export function Modal({
 export function Toasts() {
   const { toasts, dismissToast } = useAppStore()
   return (
-    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 w-[min(92vw,400px)] no-print">
+    <div className="fixed top-[68px] lg:top-4 inset-x-4 lg:inset-x-auto lg:right-4 z-[100] flex flex-col gap-2 lg:w-[400px] no-print">
       {toasts.map((t) => {
         const Icon = t.kind === 'success' ? CheckCircle2 : t.kind === 'error' ? OctagonAlert : t.kind === 'warning' ? AlertTriangle : Info
         const colour =
           t.kind === 'success'
-            ? 'border-success/40 bg-[#f2f8f7] text-[#245c58]'
+            ? 'border-success/40 bg-[#0d2c25] text-[#5ed3a3]'
             : t.kind === 'error'
-              ? 'border-danger/40 bg-[#fbf2f2] text-[#8d3232]'
+              ? 'border-danger/40 bg-[#2d1414] text-[#f08a8a]'
               : t.kind === 'warning'
-                ? 'border-warning/40 bg-[#fbf5ec] text-[#87591f]'
-                : 'border-line bg-white text-ink'
+                ? 'border-warning/40 bg-[#2a1f10] text-[#eab273]'
+                : 'border-line bg-panel-raised text-ink'
         return (
-          <div key={t.id} className={clsx('border rounded-[3px] px-3 py-2.5 shadow-sm flex items-start gap-2 text-[12.5px]', colour)}>
+          <div key={t.id} className={clsx('border rounded-xl px-3.5 py-3 shadow-lg flex items-start gap-2 text-[12.5px]', colour)}>
             <Icon size={16} className="mt-0.5 shrink-0" />
             <div className="flex-1 whitespace-pre-line">{t.message}</div>
             <button className="opacity-60 hover:opacity-100" onClick={() => dismissToast(t.id)} aria-label="Dismiss">

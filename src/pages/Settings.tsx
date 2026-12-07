@@ -292,7 +292,7 @@ function PinView() {
 
   return (
     <Card>
-      <h2 className="text-[13px] font-bold text-navy mb-2">Owner PIN (quick switch)</h2>
+      <h2 className="text-[13px] font-bold text-ink mb-2">Owner PIN (quick switch)</h2>
       <div className="space-y-2 max-w-sm">
         <div>
           <label className="label">Current PIN</label>
@@ -341,7 +341,7 @@ function BackupView() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Download full backup</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Download full backup</h2>
         <p className="text-[12px] text-muted mb-3">
           Everything in one JSON file with a checksum. This is the file you keep safe — a browser cache is not a backup.
         </p>
@@ -367,7 +367,7 @@ function BackupView() {
         </button>
       </Card>
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Backup history</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Backup history</h2>
         {logs.length === 0 ? (
           <div className="text-[12px] text-muted">No restores or checks yet.</div>
         ) : (
@@ -394,7 +394,7 @@ function AboutView() {
   return (
     <div className="space-y-3">
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">SRA Carpets Business Management</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">SRA Carpets Business Management</h2>
         <div className="text-[12.5px] space-y-1">
           <div className="flex justify-between"><span className="text-muted">Version</span><span>2.3</span></div>
           <div className="flex justify-between"><span className="text-muted">Business</span><span>{settings.business_name}</span></div>
@@ -404,7 +404,7 @@ function AboutView() {
         </div>
       </Card>
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Deployment checklist</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Deployment checklist</h2>
         <ol className="text-[12px] text-muted list-decimal pl-5 space-y-1">
           <li>Create a Supabase project and run the two SQL migrations in <code className="bg-panel px-1">supabase/migrations</code>.</li>
           <li>Add <code className="bg-panel px-1">VITE_SUPABASE_URL</code> and <code className="bg-panel px-1">VITE_SUPABASE_ANON_KEY</code> to Vercel environment variables.</li>

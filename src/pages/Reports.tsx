@@ -133,7 +133,7 @@ function SalesReport({ range, isOwner }: { range: { from: string; to: string }; 
       </div>
 
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Daily sales (last 30 days)</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Daily sales (last 30 days)</h2>
         <div className="h-[240px]">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={days} margin={{ top: 6, right: 10, left: -16, bottom: 0 }}>
@@ -151,7 +151,7 @@ function SalesReport({ range, isOwner }: { range: { from: string; to: string }; 
       </Card>
 
       <Card padded={false}>
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Product performance</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Product performance</div>
         {perf.length === 0 ? (
           <EmptyState title="No sales in this range" />
         ) : (
@@ -198,7 +198,7 @@ function StaffPerformance({ range }: { range: { from: string; to: string } }) {
   const rows = useLiveQuery(() => staffPerformance(range), [range.from, range.to], [])
   return (
     <Card padded={false}>
-      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Counter staff</div>
+      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Counter staff</div>
       <div className="overflow-x-auto">
         <table className="w-full text-[12.5px]">
           <thead>
@@ -247,7 +247,7 @@ function StockReportView() {
       </div>
 
       <Card padded={false}>
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">On-hand by location</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">On-hand by location</div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>
@@ -279,7 +279,7 @@ function StockReportView() {
       </Card>
 
       <Card padded={false}>
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Slow-moving & aged stock (60+ days)</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Slow-moving & aged stock (60+ days)</div>
         {slow.length === 0 ? (
           <EmptyState title="Nothing older than 60 days" />
         ) : (
@@ -319,7 +319,7 @@ function CustomersReport() {
   return (
     <div className="space-y-3">
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Top customers by lifetime value</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Top customers by lifetime value</h2>
         <div className="h-[250px]">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={top.slice(0, 10)} margin={{ top: 6, right: 10, left: -10, bottom: 30 }}>
@@ -335,7 +335,7 @@ function CustomersReport() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <Card padded={false}>
-          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Outstanding balances</div>
+          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Outstanding balances</div>
           <div className="overflow-x-auto max-h-[360px]">
             <table className="w-full text-[12.5px]">
               <tbody>
@@ -355,7 +355,7 @@ function CustomersReport() {
         </Card>
 
         <Card padded={false}>
-          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Overdue (older than 30 days)</div>
+          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Overdue (older than 30 days)</div>
           <div className="overflow-x-auto max-h-[360px]">
             <table className="w-full text-[12.5px]">
               <tbody>
@@ -385,7 +385,7 @@ function SuppliersReport() {
   return (
     <div className="space-y-3">
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Purchase share by supplier</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Purchase share by supplier</h2>
         {pie.length === 0 ? (
           <EmptyState title="No purchases yet" />
         ) : (
@@ -403,7 +403,7 @@ function SuppliersReport() {
         )}
       </Card>
       <Card padded={false}>
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Supplier dues</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Supplier dues</div>
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px]">
             <thead>
@@ -437,7 +437,7 @@ function LocationsReport({ range }: { range: { from: string; to: string } }) {
   const rows = useLiveQuery(() => locationReport(range), [range.from, range.to], [])
   return (
     <Card padded={false}>
-      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Counter performance</div>
+      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Counter performance</div>
       <div className="overflow-x-auto">
         <table className="w-full text-[12.5px]">
           <thead>
@@ -484,7 +484,7 @@ function CashReport({ range, isOwner }: { range: { from: string; to: string }; i
         <Card><div className="stat-label">Net cash flow</div><div className="stat-value"><Money value={flow?.net_cash_flow ?? 0} /></div></Card>
       </div>
       <Card padded={false}>
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Cash sessions in range {isOwner ? '' : '(your shifts)'}</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Cash sessions in range {isOwner ? '' : '(your shifts)'}</div>
         {sessions.length === 0 ? (
           <EmptyState title="No closed sessions in this range" />
         ) : (

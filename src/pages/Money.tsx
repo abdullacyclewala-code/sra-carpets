@@ -77,7 +77,7 @@ function Overview() {
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
         <Card className="xl:col-span-2" padded={false}>
-          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Recent payments & receipts</div>
+          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Recent payments & receipts</div>
           {payments.length === 0 ? (
             <EmptyState title="No payments yet" body="Bill payments, collections, supplier payments and refunds appear here." />
           ) : (
@@ -118,7 +118,7 @@ function Overview() {
         </Card>
 
         <Card>
-          <h2 className="text-[13px] font-bold text-navy mb-2">This month</h2>
+          <h2 className="text-[13px] font-bold text-ink mb-2">This month</h2>
           <div className="space-y-1.5 text-[12.5px]">
             <Line label="Cash received" value={<Money value={monthFlow?.cash_in ?? 0} />} />
             <Line label="Cash paid out" value={<Money value={monthFlow?.cash_out ?? 0} />} />
@@ -171,7 +171,7 @@ function Expenses() {
   return (
     <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Record expense</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Record expense</h2>
         <div className="space-y-2">
           <div>
             <label className="label">Category</label>
@@ -264,7 +264,7 @@ function Expenses() {
       </Card>
 
       <Card padded={false} className="xl:col-span-2">
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Expenses</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Expenses</div>
         {expenses.length === 0 ? (
           <EmptyState title="No expenses recorded" body="Rent, wages, transport, electricity and repairs all live here with a balanced journal each." />
         ) : (
@@ -337,7 +337,7 @@ function CashSessions() {
     <div className="space-y-3">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         <Card>
-          <h2 className="text-[13px] font-bold text-navy mb-1">Cash drawer · {location?.name}</h2>
+          <h2 className="text-[13px] font-bold text-ink mb-1">Cash drawer · {location?.name}</h2>
           <div className="stat-value mb-3"><Money value={drawer ?? 0} /></div>
           {openSession ? (
             <div className="space-y-2">
@@ -458,7 +458,7 @@ function CashSessions() {
         </Card>
 
         <Card padded={false} className="lg:col-span-2">
-          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Closed sessions</div>
+          <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Closed sessions</div>
           {history.length === 0 ? (
             <EmptyState title="No closed sessions yet" body="Every close records counted cash, expected cash, and the exact difference." />
           ) : (
@@ -499,7 +499,7 @@ function CashSessions() {
       </div>
 
       <Card padded={false}>
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Cash handovers</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Cash handovers</div>
         {handovers.length === 0 ? (
           <EmptyState title="No handovers yet" body="When counter cash is handed to the owner, record it here so the counter balance stays correct." />
         ) : (
@@ -537,7 +537,7 @@ function Ledger({ isOwner }: { isOwner: boolean }) {
   return (
     <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
       <Card padded={false} className="xl:col-span-2">
-        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Account balances</div>
+        <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Account balances</div>
         {balances.length === 0 ? (
           <EmptyState title="No financial activity yet" body="Sales, purchases, payments, expenses and opening stock post balanced journals automatically." />
         ) : (
@@ -570,7 +570,7 @@ function Ledger({ isOwner }: { isOwner: boolean }) {
         )}
       </Card>
       <Card>
-        <h2 className="text-[13px] font-bold text-navy mb-2">Trial balance</h2>
+        <h2 className="text-[13px] font-bold text-ink mb-2">Trial balance</h2>
         <div className="space-y-1.5 text-[12.5px]">
           <Line label="Total debit" value={<Money value={trial?.debit ?? 0} />} />
           <Line label="Total credit" value={<Money value={trial?.credit ?? 0} />} />
@@ -602,7 +602,7 @@ function Journals() {
 
   return (
     <Card padded={false}>
-      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-navy">Journal entries (most recent 100)</div>
+      <div className="px-4 py-2.5 border-b border-line text-[13px] font-bold text-ink">Journal entries (most recent 100)</div>
       {entries.length === 0 ? (
         <EmptyState title="No journals yet" body="Every posted transaction creates its own balanced journal automatically." />
       ) : (

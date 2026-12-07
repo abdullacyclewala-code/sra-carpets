@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Delete } from 'lucide-react'
 import { db, ensureSystemBootstrap } from '../db/dexie'
 import { useAppStore } from '../store/appStore'
 import { loadSessionForStaff } from '../components/PinSwitchModal'
-import { ErrorNote } from '../components/ui'
-import { isCloudConfigured } from '../lib/network'
 import { readStoredSession } from '../lib/session'
 import type { StaffMember } from '../types/domain'
+
+/**
+ * Sign in.
+ *
+ * A counter device is shared, so the fast path is a four-digit PIN typed on a
+ * big keypad — no keyboard, no email, no scrolling. The splash carries the shop
+ * name because this is the screen customers see most often.
+ */
 
 export function Login() {
   const navigate = useNavigate()
@@ -16,7 +23,7 @@ export function Login() {
   const [pin, setPin] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [showAll, setShowAll] = useState(false)
+  const [shake, setShake] = useState(false)
 
   useEffect(() => {
     void (async () => {
@@ -25,7 +32,6 @@ export function Login() {
       setStaffList(all.filter((s) => s.is_active))
 
       // A counter device keeps its session across refreshes and restarts.
-      // If the person was disabled or removed since, we drop back to the PIN screen.
       const stored = readStoredSession()
       const previous = stored ? all.find((s) => s.id === stored.staff_id && s.is_active) : null
       if (previous) {
@@ -34,8 +40,6 @@ export function Login() {
           const chosen = session.locations.find((l) => l.id === stored.location_id)
           if (chosen) session.location = chosen
         }
-        // No redirect: the router re-renders against the URL that was requested,
-        // so a refresh on /sales/new lands back on /sales/new.
         setSession(session)
         return
       }
@@ -44,99 +48,117 @@ export function Login() {
   }, [setSession])
 
   async function signIn(member: StaffMember) {
-    setError(null)
     const session = await loadSessionForStaff(member)
     setSession(session)
-    const roleLabel = member.role === 'owner' ? 'Owner' : 'Counter employee'
-    const name = member.full_name.trim()
-    useAppStore.getState().toast(
-      'success',
-      name.toLowerCase() === roleLabel.toLowerCase()
-        ? `Signed in as ${roleLabel}.`
-        : `Signed in as ${name} (${roleLabel}).`
-    )
     navigate('/')
   }
 
-  async function tryPin() {
+  function press(digit: string) {
     setError(null)
-    if (!/^\d{4}$/.test(pin)) {
-      setError('Enter the 4-digit PIN.')
-      return
+    if (pin.length >= 4) return
+    const next = pin + digit
+    setPin(next)
+    if (next.length === 4) {
+      const match = staffList.find((s) => s.pin_code === next)
+      if (match) {
+        void signIn(match)
+      } else {
+        setShake(true)
+        setError('Wrong PIN, try again')
+        setTimeout(() => {
+          setPin('')
+          setShake(false)
+        }, 450)
+      }
     }
-    const match = staffList.find((s) => s.pin_code === pin)
-    if (!match) {
-      setError('That PIN did not match an active account.')
-      return
-    }
-    await signIn(match)
   }
 
   return (
-    <div className="min-h-screen bg-page flex items-center justify-center px-4">
-      <div className="w-full max-w-[420px]">
-        <div className="text-center mb-5">
-          <div className="text-accent text-[11px] font-bold tracking-[0.22em] uppercase">SRA Carpets</div>
-          <h1 className="text-[22px] font-bold text-navy mt-1 leading-tight">{settings.business_name || 'Business Management'}</h1>
-          <p className="text-[12.5px] text-muted mt-1">
-            {settings.tagline || 'Carpets · Doormats · Runners'}
-          </p>
+    <div className="min-h-screen bg-gradient-to-b from-[#0B1E35] via-[#081627] to-[#050F1C] flex flex-col relative overflow-hidden">
+      {/* soft glow */}
+      <div className="absolute -top-24 -right-16 w-64 h-64 rounded-full bg-accent/10 blur-3xl pointer-events-none" />
+      <div className="absolute bottom-0 -left-20 w-56 h-56 rounded-full bg-[#2b6fa8]/10 blur-3xl pointer-events-none" />
+
+      <div className="flex-1 flex flex-col items-center justify-center px-6 py-8 relative">
+        {/* mark */}
+        <div className="w-[104px] h-[104px] rounded-[28px] bg-gradient-to-br from-[#18406E] to-[#0D2544] border border-accent/25 flex items-center justify-center mb-5 shadow-2xl shadow-black/40">
+          <div className="text-center leading-none">
+            <div className="text-[27px] font-black tracking-tight text-accent">SRA</div>
+            <div className="text-[8.5px] font-bold tracking-[0.34em] text-ink/70 mt-1">CARPETS</div>
+          </div>
         </div>
 
-        <div className="card p-5">
-          {loading ? (
-            <div className="py-8 text-center text-[13px] text-muted">Preparing your workspace…</div>
-          ) : (
-            <>
-              <div className="label">Quick switch with PIN</div>
-              <input
-                className="field text-center text-[22px] tracking-[0.45em] mb-2"
-                inputMode="numeric"
-                autoFocus
-                maxLength={4}
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void tryPin()
-                }}
-                placeholder="••••"
-              />
-              <ErrorNote message={error} />
-              <button className="btn btn-primary w-full mt-2" onClick={() => void tryPin()}>
-                Sign in
+        <h1 className="text-[26px] font-bold text-ink tracking-tight text-center leading-tight">
+          {settings.business_name || 'SRA Carpets'}
+        </h1>
+        <p className="text-[12.5px] text-accent/90 tracking-[0.16em] uppercase font-semibold mt-1.5 text-center">
+          Grow · Manage · Analyze
+        </p>
+        <div className="w-10 h-px bg-ink/15 my-5" />
+
+        {loading ? (
+          <div className="text-[13px] text-muted py-6">Preparing your workspace…</div>
+        ) : (
+          <>
+            <div className="text-[12px] text-muted mb-4">Enter your 4-digit PIN</div>
+
+            {/* dots */}
+            <div className={'flex gap-3.5 mb-2 ' + (shake ? 'animate-[shake_380ms_ease-in-out]' : '')}>
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className={
+                    'w-3.5 h-3.5 rounded-full transition-all ' +
+                    (i < pin.length ? 'bg-accent scale-110' : 'bg-ink/15')
+                  }
+                />
+              ))}
+            </div>
+
+            <div className="h-5 mb-1">
+              {error ? <div className="text-[11.5px] text-danger">{error}</div> : null}
+            </div>
+
+            {/* keypad */}
+            <div className="grid grid-cols-3 gap-2.5 w-full max-w-[268px]">
+              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
+                <button
+                  key={d}
+                  onClick={() => press(d)}
+                  className="h-[58px] rounded-2xl bg-white/[0.055] border border-white/[0.07] text-[21px] font-semibold text-ink active:bg-accent/20 active:scale-[0.96] transition"
+                >
+                  {d}
+                </button>
+              ))}
+              <div />
+              <button
+                onClick={() => press('0')}
+                className="h-[58px] rounded-2xl bg-white/[0.055] border border-white/[0.07] text-[21px] font-semibold text-ink active:bg-accent/20 active:scale-[0.96] transition"
+              >
+                0
               </button>
-
-              <div className="flex items-center gap-2 my-4">
-                <div className="flex-1 h-px bg-line" />
-                <span className="text-[11px] text-muted">or</span>
-                <div className="flex-1 h-px bg-line" />
-              </div>
-
-              <button className="btn btn-secondary w-full" onClick={() => setShowAll((s) => !s)}>
-                {showAll ? 'Hide accounts' : 'Choose an account'}
+              <button
+                onClick={() => setPin((p) => p.slice(0, -1))}
+                className="h-[58px] rounded-2xl flex items-center justify-center text-muted active:bg-white/5 transition"
+                aria-label="Delete"
+              >
+                <Delete size={21} />
               </button>
+            </div>
 
-              {showAll ? (
-                <div className="mt-2 border border-line rounded-[3px] divide-y divide-[#eceff2]">
-                  {staffList.map((s) => (
-                    <button key={s.id} className="w-full text-left px-3 py-2 hover:bg-panel" onClick={() => void signIn(s)}>
-                      <div className="text-[13px] font-semibold text-ink">{s.full_name}</div>
-                      <div className="text-[11px] text-muted">{s.role === 'owner' ? 'Owner — full access' : 'Counter employee'}</div>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+            <button
+              className="mt-5 inline-flex items-center gap-1.5 text-[12.5px] text-muted hover:text-accent transition"
+              onClick={() => setPin('')}
+            >
+              First time? The owner PIN is <strong className="text-accent">0000</strong>
+            </button>
+          </>
+        )}
+      </div>
 
-              <p className="text-[11px] text-muted mt-4 leading-relaxed">
-                Fresh install: the owner account PIN is <strong className="text-ink">0000</strong>. Change it in Settings → Owner PIN.
-                Everything works fully offline on this device. {isCloudConfigured() ? 'Cloud sync is connected.' : 'Connect Supabase in Settings to enable cloud sync.'}
-              </p>
-            </>
-          )}
-        </div>
-
-        <div className="text-center text-[11px] text-muted mt-4">
-          Main shop + external counters · Offline-first · v2.3
+      <div className="px-6 pb-7 text-center relative">
+        <div className="text-[10.5px] text-muted/60 tracking-wide">
+          Works offline · Records sync when connected
         </div>
       </div>
     </div>

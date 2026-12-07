@@ -87,7 +87,7 @@ export function Locations() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-[14px] font-bold text-navy">{l.name}</h3>
+                      <h3 className="text-[14px] font-bold text-ink">{l.name}</h3>
                       <Badge tone="navy">{l.code}</Badge>
                       <Badge tone={l.location_type === 'main_shop' ? 'accent' : 'muted'}>{l.location_type.replace('_', ' ')}</Badge>
                       <Badge tone={l.stock_mode === 'shared_pool' ? 'warning' : 'success'}>
@@ -103,13 +103,13 @@ export function Locations() {
                   <div className="grid grid-cols-3 gap-4 text-right">
                     <div>
                       <div className="stat-label">Today sales</div>
-                      <div className="text-[13px] font-bold text-navy">
+                      <div className="text-[13px] font-bold text-ink">
                         <Money value={report.today.find((r) => r.location_id === l.id)?.sales_total ?? 0} />
                       </div>
                     </div>
                     <div>
                       <div className="stat-label">Month sales</div>
-                      <div className="text-[13px] font-bold text-navy"><Money value={monthRow?.sales_total ?? 0} /></div>
+                      <div className="text-[13px] font-bold text-ink"><Money value={monthRow?.sales_total ?? 0} /></div>
                     </div>
                     <div>
                       <div className="stat-label">Cash diff (month)</div>
@@ -138,7 +138,7 @@ export function Locations() {
               <Card key={p.id}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-[14px] font-bold text-navy">{p.name}</h3>
+                    <h3 className="text-[14px] font-bold text-ink">{p.name}</h3>
                     <div className="text-[11.5px] text-muted">{p.description || 'Shared stock pool'} · {p.variants} variant(s) with stock</div>
                   </div>
                   <div className="text-[12px] text-muted">

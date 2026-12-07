@@ -1,21 +1,33 @@
 @import 'tailwindcss';
 
+/* ==========================================================================
+   SRA Carpets — visual theme
+   Deep navy ground, warm gold accent, soft rounded cards. Built for a phone
+   held at a counter: large targets, high contrast, no decoration that costs a
+   tap. Screens inherit all of this, so a change here lands everywhere.
+   ========================================================================== */
+
 @theme {
-  --color-navy: #142b4a;
-  --color-navy-hover: #1c3a61;
-  --color-secondary: #426b8a;
-  --color-success: #3c817d;
-  --color-accent: #c49a52;
-  --color-warning: #a87532;
-  --color-page: #f5f7f9;
-  --color-panel: #eef3f7;
-  --color-ink: #253447;
-  --color-muted: #637386;
-  --color-line: #d6dee6;
-  --color-danger: #a63d3d;
+  --color-navy: #0e2340;
+  --color-navy-deep: #081627;
+  --color-navy-hover: #16375c;
+  --color-secondary: #35597f;
+  --color-success: #2f9e74;
+  --color-accent: #e0ae55;
+  --color-accent-deep: #c8944a;
+  --color-warning: #d99245;
+  --color-page: #081627;
+  --color-panel: #0f2742;
+  --color-panel-raised: #143253;
+  --color-ink: #eaf1f8;
+  --color-muted: #8ba3bd;
+  --color-line: #1d3a5c;
+  --color-danger: #e06b6b;
 
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     sans-serif;
+
+  --radius-card: 16px;
 }
 
 html,
@@ -29,14 +41,17 @@ body {
   background: var(--color-page);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 15px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* stops the body rubber-banding under a phone's own scroll */
+  overscroll-behavior-y: contain;
 }
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button {
@@ -47,124 +62,154 @@ input,
 select,
 textarea {
   font-family: inherit;
-  font-size: 14px;
+  font-size: 16px; /* below 16px iOS zooms the whole page on focus */
 }
 
-/* Plain, utilitarian inputs — no gradients, no heavy rounding */
+/* --------------------------------------------------------------------------
+   Inputs — dark wells that read clearly in a shop's light
+   -------------------------------------------------------------------------- */
 .field {
   width: 100%;
   border: 1px solid var(--color-line);
-  border-radius: 3px;
-  background: #ffffff;
-  padding: 7px 9px;
+  border-radius: 12px;
+  background: var(--color-panel);
+  padding: 12px 14px;
   color: var(--color-ink);
   outline: none;
-  transition: border-color 120ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+  min-height: 46px; /* comfortable thumb target */
+}
+.field::placeholder {
+  color: #5f7896;
 }
 .field:focus {
-  border-color: var(--color-secondary);
-  box-shadow: 0 0 0 2px rgba(66, 107, 138, 0.14);
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px rgba(224, 174, 85, 0.16);
 }
 .field:disabled {
-  background: var(--color-panel);
+  background: var(--color-navy-deep);
   color: var(--color-muted);
   cursor: not-allowed;
 }
 .field-error {
   border-color: var(--color-danger);
 }
+select.field {
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%238ba3bd' d='M6 8 0 0h12z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  padding-right: 36px;
+}
 
 .label {
   display: block;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--color-muted);
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
 
+/* --------------------------------------------------------------------------
+   Buttons — large, obvious, thumb-sized
+   -------------------------------------------------------------------------- */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border-radius: 3px;
+  gap: 8px;
+  border-radius: 12px;
   border: 1px solid transparent;
-  padding: 7px 14px;
-  font-size: 13px;
+  padding: 11px 18px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 80ms ease;
   white-space: nowrap;
+  min-height: 46px;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 .btn-primary {
-  background: var(--color-navy);
-  color: #ffffff;
+  background: var(--color-accent);
+  color: #14243a;
 }
 .btn-primary:hover:not(:disabled) {
-  background: var(--color-navy-hover);
+  background: var(--color-accent-deep);
 }
 .btn-accent {
   background: var(--color-accent);
-  color: #1d1608;
+  color: #14243a;
 }
 .btn-accent:hover:not(:disabled) {
-  background: #b78d45;
+  background: var(--color-accent-deep);
 }
 .btn-secondary {
-  background: #ffffff;
+  background: var(--color-panel);
   border-color: var(--color-line);
   color: var(--color-ink);
 }
 .btn-secondary:hover:not(:disabled) {
   border-color: var(--color-secondary);
-  color: var(--color-navy);
+  background: var(--color-panel-raised);
 }
 .btn-success {
   background: var(--color-success);
   color: #ffffff;
 }
 .btn-success:hover:not(:disabled) {
-  background: #32706c;
+  background: #268a64;
 }
 .btn-danger {
-  background: #ffffff;
-  border-color: #e3c8c8;
-  color: var(--color-danger);
+  background: rgba(224, 107, 107, 0.12);
+  border-color: rgba(224, 107, 107, 0.4);
+  color: #f08a8a;
 }
 .btn-danger:hover:not(:disabled) {
-  background: #fbf1f1;
+  background: rgba(224, 107, 107, 0.2);
 }
 .btn-ghost {
   background: transparent;
-  color: var(--color-secondary);
-  padding: 4px 8px;
+  color: var(--color-accent);
+  padding: 6px 10px;
+  min-height: 0;
 }
 .btn-ghost:hover:not(:disabled) {
-  color: var(--color-navy);
-  background: var(--color-panel);
+  background: rgba(224, 174, 85, 0.1);
 }
 
+/* --------------------------------------------------------------------------
+   Surfaces
+   -------------------------------------------------------------------------- */
 .card {
-  background: #ffffff;
-  border: 1px solid var(--color-line);
-  border-radius: 3px;
-}
-
-.panel {
   background: var(--color-panel);
   border: 1px solid var(--color-line);
-  border-radius: 3px;
+  border-radius: var(--radius-card);
+}
+.panel {
+  background: var(--color-navy-deep);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+}
+.raised {
+  background: var(--color-panel-raised);
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
 }
 
+/* --------------------------------------------------------------------------
+   Tables — scroll sideways on a phone rather than squash
+   -------------------------------------------------------------------------- */
+.table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
 .th {
   text-align: left;
   font-size: 11px;
@@ -172,130 +217,189 @@ textarea {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--color-muted);
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--color-line);
-  background: var(--color-panel);
+  background: var(--color-navy-deep);
   white-space: nowrap;
+  position: sticky;
+  top: 0;
 }
 .td {
-  padding: 8px 10px;
-  border-bottom: 1px solid #e8edf1;
-  vertical-align: top;
+  padding: 12px;
+  border-bottom: 1px solid var(--color-line);
+  vertical-align: middle;
 }
 .row-hover:hover {
-  background: #f8fafb;
+  background: var(--color-panel-raised);
 }
 
+/* --------------------------------------------------------------------------
+   Badges
+   -------------------------------------------------------------------------- */
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  border-radius: 2px;
-  padding: 1px 7px;
-  font-size: 11px;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 .badge-navy {
-  background: #e7edf4;
-  color: #142b4a;
+  background: rgba(53, 89, 127, 0.35);
+  color: #a9c4e0;
 }
 .badge-success {
-  background: #e4f0ee;
-  color: #2c6a66;
+  background: rgba(47, 158, 116, 0.16);
+  color: #5ed3a3;
 }
 .badge-warning {
-  background: #f7ecdc;
-  color: #8a5f24;
+  background: rgba(217, 146, 69, 0.16);
+  color: #eab273;
 }
 .badge-danger {
-  background: #f7e5e5;
-  color: #963a3a;
+  background: rgba(224, 107, 107, 0.16);
+  color: #f08a8a;
 }
 .badge-muted {
-  background: #edf1f4;
-  color: #637386;
+  background: rgba(139, 163, 189, 0.14);
+  color: var(--color-muted);
 }
 .badge-accent {
-  background: #f8f0df;
-  color: #8a6a2c;
+  background: rgba(224, 174, 85, 0.16);
+  color: var(--color-accent);
 }
 
+/* --------------------------------------------------------------------------
+   Stats
+   -------------------------------------------------------------------------- */
 .stat-label {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0.03em;
   color: var(--color-muted);
 }
 .stat-value {
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 700;
-  color: var(--color-navy);
+  color: var(--color-ink);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
+/* --------------------------------------------------------------------------
+   Navigation
+   -------------------------------------------------------------------------- */
 .nav-link {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 10px;
-  border-radius: 3px;
-  font-size: 13px;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  font-size: 15px;
   font-weight: 500;
-  color: #c3d1df;
+  color: #b9cde2;
   text-decoration: none;
-  border-left: 2px solid transparent;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 .nav-link:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.05);
   color: #ffffff;
 }
 .nav-link.active {
-  background: rgba(196, 154, 82, 0.13);
-  color: #ffffff;
-  border-left-color: var(--color-accent);
+  background: rgba(224, 174, 85, 0.14);
+  color: var(--color-accent);
 }
 
 .tab {
-  padding: 7px 13px;
-  font-size: 13px;
+  padding: 9px 16px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--color-muted);
-  border-bottom: 2px solid transparent;
+  border-radius: 999px;
   cursor: pointer;
-  background: none;
-  border-top: none;
-  border-left: none;
-  border-right: none;
-}
-.tab:hover {
-  color: var(--color-navy);
+  background: transparent;
+  border: 1px solid transparent;
+  white-space: nowrap;
 }
 .tab.active {
-  color: var(--color-navy);
-  border-bottom-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #14243a;
 }
 
 .mono {
   font-variant-numeric: tabular-nums;
 }
 
+/* thin dark scrollbars */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #c7d2dc;
+  background: #1d3a5c;
   border-radius: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
+/* respect the phone's safe areas (notch, home bar) */
+.safe-bottom {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px));
+}
+.safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px));
+}
+
 @media print {
   .no-print {
     display: none !important;
   }
+}
+
+/* sheet slide-up */
+@keyframes slideUp {
+  from {
+    transform: translateY(14px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* staggered card entrance for the home screen */
+@keyframes riseIn {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.rise {
+  animation: riseIn 260ms ease-out both;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+
+/* An input with a leading icon needs its own padding: the .field rule above
+   would otherwise win against a utility class and the icon would sit on top
+   of the placeholder text. */
+.field-icon {
+  padding-left: 42px;
+}
+.field-icon-right {
+  padding-right: 42px;
 }

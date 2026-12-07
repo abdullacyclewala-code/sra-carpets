@@ -183,7 +183,7 @@ export function SaleDetail() {
         <div className="xl:col-span-2 space-y-3">
           <Card padded={false}>
             <div className="px-4 py-2.5 border-b border-line flex items-center justify-between">
-              <h2 className="text-[13px] font-bold text-navy">Items</h2>
+              <h2 className="text-[13px] font-bold text-ink">Items</h2>
               <SyncBadge status={sale.sync_status} />
             </div>
             <div className="overflow-x-auto">
@@ -238,7 +238,7 @@ export function SaleDetail() {
                 <div className="flex justify-between"><span className="text-muted">Subtotal</span><Money value={sale.subtotal} /></div>
                 {sale.discount_total > 0 ? <div className="flex justify-between"><span className="text-muted">Discount</span><Money value={-sale.discount_total} /></div> : null}
                 {sale.tax_enabled_snapshot ? <div className="flex justify-between"><span className="text-muted">GST</span><Money value={sale.tax_total} /></div> : null}
-                <div className="flex justify-between font-bold text-navy text-[14px] border-t border-line pt-1"><span>Total</span><Money value={sale.grand_total} /></div>
+                <div className="flex justify-between font-bold text-ink text-[14px] border-t border-line pt-1"><span>Total</span><Money value={sale.grand_total} /></div>
                 <div className="flex justify-between"><span className="text-muted">Collected so far</span><Money value={sale.total_collected} /></div>
                 <div className="flex justify-between"><span className="text-muted">Balance due</span><span className={sale.balance_due > 0 ? 'text-warning font-semibold' : ''}><Money value={sale.balance_due} /></span></div>
               </div>
@@ -247,7 +247,7 @@ export function SaleDetail() {
 
           <Card padded={false}>
             <div className="px-4 py-2.5 border-b border-line">
-              <h2 className="text-[13px] font-bold text-navy">Payments (separate records & allocations)</h2>
+              <h2 className="text-[13px] font-bold text-ink">Payments (separate records & allocations)</h2>
             </div>
             {salePayments.length === 0 && allocPayments.length === 0 ? (
               <div className="px-4 py-4 text-[12.5px] text-muted">No payments recorded for this bill.</div>
@@ -294,7 +294,7 @@ export function SaleDetail() {
 
           {returns.length > 0 ? (
             <Card padded={false}>
-              <div className="px-4 py-2.5 border-b border-line"><h2 className="text-[13px] font-bold text-navy">Linked returns</h2></div>
+              <div className="px-4 py-2.5 border-b border-line"><h2 className="text-[13px] font-bold text-ink">Linked returns</h2></div>
               <div className="divide-y divide-[#eceff2]">
                 {returns.map((r) => (
                   <div key={r.id} className="px-4 py-2.5 flex items-center justify-between gap-2 text-[12.5px]">
@@ -312,7 +312,7 @@ export function SaleDetail() {
 
         <div className="space-y-3">
           <Card>
-            <h2 className="text-[13px] font-bold text-navy mb-2">Bill details</h2>
+            <h2 className="text-[13px] font-bold text-ink mb-2">Bill details</h2>
             <dl className="space-y-1.5 text-[12.5px]">
               <Detail label="Customer" value={sale.customer_name_snapshot} />
               <Detail label="Phone" value={sale.customer_phone_snapshot ?? '—'} />
@@ -327,7 +327,7 @@ export function SaleDetail() {
 
           {isOwner ? (
             <Card>
-              <h2 className="text-[13px] font-bold text-navy mb-2">Profit (owner only)</h2>
+              <h2 className="text-[13px] font-bold text-ink mb-2">Profit (owner only)</h2>
               {sale.has_provisional_cost ? (
                 <div className="text-[12.5px] text-warning">
                   A purchase cost on this bill is provisional. Profit is not final until the real cost is entered in Purchases.
@@ -359,7 +359,7 @@ export function SaleDetail() {
             </Card>
           ) : (
             <Card>
-              <h2 className="text-[13px] font-bold text-navy mb-1">Note</h2>
+              <h2 className="text-[13px] font-bold text-ink mb-1">Note</h2>
               <p className="text-[12.5px] text-muted">
                 Cost and profit are visible to the owner only. Posted bills cannot be edited by anyone — use Return / cancel to
                 make a linked correction.

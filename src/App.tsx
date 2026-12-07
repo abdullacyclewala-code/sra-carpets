@@ -18,6 +18,9 @@ import { Reports } from './pages/Reports'
 import { Staff } from './pages/Staff'
 import { SyncPage } from './pages/Sync'
 import { SettingsPage } from './pages/Settings'
+import { BulkAdd } from './pages/inventory/BulkAdd'
+import { CreditBook } from './pages/CreditBook'
+import { Consignment } from './pages/Consignment'
 import { EmptyState, Card, Toasts } from './components/ui'
 
 export default function App() {
@@ -106,6 +109,9 @@ function AppRoutes() {
           <Route path="/sales/new" element={<NewSale />} />
           <Route path="/sales/:id" element={<SaleDetail />} />
           <Route path="/inventory" element={<Inventory />} />
+          <Route path="/inventory/bulk" element={<BulkAdd />} />
+          <Route path="/credit" element={<CreditBook />} />
+          <Route path="/consignment" element={<Consignment />} />
           <Route path="/customers" element={<Customers />} />
           <Route path="/purchases" element={<Purchases />} />
           <Route path="/money" element={<MoneyPage />} />

@@ -256,7 +256,7 @@ function NewPurchase({ onDone }: { onDone: () => void }) {
     <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
       <div className="xl:col-span-2 space-y-3">
         <Card>
-          <h2 className="text-[13px] font-bold text-navy mb-2">Supplier & receipt</h2>
+          <h2 className="text-[13px] font-bold text-ink mb-2">Supplier & receipt</h2>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="label">Supplier</label>
@@ -292,7 +292,7 @@ function NewPurchase({ onDone }: { onDone: () => void }) {
 
         <Card padded={false}>
           <div className="px-4 py-2.5 border-b border-line flex items-center justify-between">
-            <h2 className="text-[13px] font-bold text-navy">Items</h2>
+            <h2 className="text-[13px] font-bold text-ink">Items</h2>
             <span className="text-[11.5px] text-muted">Received ≠ ordered stays open for later receipt.</span>
           </div>
           <div className="p-2 space-y-2">
@@ -353,7 +353,7 @@ function NewPurchase({ onDone }: { onDone: () => void }) {
         </Card>
 
         <Card>
-          <h2 className="text-[13px] font-bold text-navy mb-2">Charges & payment</h2>
+          <h2 className="text-[13px] font-bold text-ink mb-2">Charges & payment</h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <div>
               <label className="label">Freight</label>
@@ -399,12 +399,12 @@ function NewPurchase({ onDone }: { onDone: () => void }) {
 
       <div>
         <Card>
-          <h2 className="text-[13px] font-bold text-navy mb-2">Summary</h2>
+          <h2 className="text-[13px] font-bold text-ink mb-2">Summary</h2>
           <div className="space-y-1 text-[12.5px]">
             <div className="flex justify-between"><span className="text-muted">Goods subtotal</span><Money value={totals.subtotal} /></div>
             {Number(discount) > 0 ? <div className="flex justify-between"><span className="text-muted">Discount</span><Money value={-(Number(discount) || 0)} /></div> : null}
             <div className="flex justify-between"><span className="text-muted">Freight & other</span><Money value={(Number(freight) || 0) + (Number(other) || 0)} /></div>
-            <div className="flex justify-between font-bold text-navy text-[14px] border-t border-line pt-1"><span>Total</span><Money value={totals.grand} /></div>
+            <div className="flex justify-between font-bold text-ink text-[14px] border-t border-line pt-1"><span>Total</span><Money value={totals.grand} /></div>
             <div className="flex justify-between"><span className="text-muted">Paid now</span><Money value={Number(paidNow) || 0} /></div>
             <div className="flex justify-between"><span className="text-muted">Payable later</span><Money value={Math.max(0, totals.grand - (Number(paidNow) || 0))} /></div>
           </div>
