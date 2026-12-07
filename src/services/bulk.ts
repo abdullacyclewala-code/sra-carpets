@@ -68,6 +68,8 @@ export function parseProductPaste(text: string): ParsedProductLine[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
+    // a line of nothing but separators or punctuation carries no product
+    .filter((line) => /[\p{L}\p{N}]/u.test(line))
     .filter((line) => !/^(name|carpet|product|item)\s*[|\t]/i.test(line)) // tolerate a header row
     .map((line) => {
       const cells = line.split(/\s*[|\t]\s*/)

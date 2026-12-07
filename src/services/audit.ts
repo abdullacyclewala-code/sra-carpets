@@ -38,6 +38,8 @@ export async function writeAudit(
 }
 
 const TIER_FOR_ACTION: Record<string, 1 | 2 | 3 | 4> = {
+  upsert_stock_balance: 2,
+  upsert_stock_lot: 2,
   upsert_staff: 1,
   upsert_location: 1,
   upsert_category: 1,

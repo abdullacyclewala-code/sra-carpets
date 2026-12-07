@@ -5,6 +5,7 @@ import { clsx } from 'clsx'
 import { db } from '../db/dexie'
 import { useAppStore } from '../store/appStore'
 import { dispatchTransfer, receiveTransfer } from '../services/stockOps'
+import { createCustomer } from '../services/catalog'
 import { postSale } from '../services/sales'
 import { formatNum } from '../lib/sizeAndUnits'
 import type { Location, StockUnit } from '../types/domain'
@@ -194,12 +195,34 @@ export function Consignment() {
         }
       }
 
+      // Every counter gets a named account, so anything it has not paid for
+      // shows up in the credit book rather than vanishing.
+      let counterCustomerId: string | null = null
+      {
+        const existing = (await db.customers.toArray()).find(
+          (c) => !c.is_walk_in && c.name === `Counter — ${active.name}`
+        )
+        if (existing) {
+          counterCustomerId = existing.id
+        } else {
+          const created = await createCustomer(
+            {
+              name: `Counter — ${active.name}`,
+              // a shortfall needs a reachable party; fall back to a marker so
+              // the account is complete instead of silently uncollectable
+              phone: active.phone?.trim() || '00000',
+              customer_type: 'wholesale',
+              notes: 'Auto-created for counter settlement',
+            },
+            staff
+          )
+          counterCustomerId = created.id
+        }
+      }
+
       // 1. Record what they sold as a real bill against the counter, so stock
       //    leaves their shelf and the money is in the books.
       if (sold.length) {
-        const walkin = await db.customers.filter((c) => c.is_walk_in).first()
-        if (!walkin) throw new Error('Walk-in customer missing.')
-
         const priceFor = (variantId: string) => {
           const row = (stockByHolder ?? []).find((s) => s.variant_id === variantId)
           return row?.retail && row.retail > 0 ? row.retail : null
@@ -209,10 +232,10 @@ export function Consignment() {
         if (priced.length) {
           await postSale(
             {
-              customer_id: walkin.id,
+              customer_id: counterCustomerId!,
               location_id: active.id,
-              sale_type: 'retail',
-              invoice_format: 'cash_memo',
+              sale_type: 'wholesale',
+              invoice_format: 'detailed_invoice',
               items: priced.map((s) => ({
                 variant_id: s.variantId,
                 qty: s.qty,
@@ -220,10 +243,9 @@ export function Consignment() {
                 actual_unit_price: priceFor(s.variantId) as number,
                 price_source: 'retail_default' as const,
               })),
-              payment_lines:
-                cash > 0
-                  ? [{ method, amount: Math.min(cash, priced.reduce((n, s) => n + s.qty * (priceFor(s.variantId) ?? 0), 0)) }]
-                  : [],
+              // A shortfall sits on the counter's account and shows up in the
+              // credit book, instead of blocking the settlement.
+              payment_lines: cash > 0 ? [{ method, amount: cash }] : [],
               notes: `Counter settlement — ${active.name}`,
             },
             staff

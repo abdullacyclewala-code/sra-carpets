@@ -114,7 +114,9 @@ export function NewSale() {
     () => lines.reduce((sum, l) => sum + l.qty * l.unitPrice, 0),
     [lines]
   )
-  const paid = amountPaid === '' ? 0 : Number(amountPaid) || 0
+  // Retail and walk-in both settle at the counter. Until an amount is actually
+  // typed, treat it as paid in full rather than silently creating credit.
+  const paid = amountPaid === '' ? (buyer === 'credit' ? 0 : total) : Number(amountPaid) || 0
   const due = Math.max(0, total - paid)
   const selectedCustomer = customers?.find((c) => c.id === customerId)
 
@@ -208,11 +210,14 @@ export function NewSale() {
         return
       }
 
+      // report what the posted bill actually owes, never what the form guessed
+      const billNo = result.sale.invoice_number ?? result.sale.local_receipt_ref
+      const actuallyDue = result.sale.balance_due ?? 0
       toast(
         'success',
-        due > 0.004
-          ? `Bill ${result.sale.invoice_number ?? result.sale.local_receipt_ref} saved · ₹${Math.round(due)} on credit.`
-          : `Bill ${result.sale.invoice_number ?? result.sale.local_receipt_ref} saved.`
+        actuallyDue > 0.004
+          ? `Bill ${billNo} saved · ₹${Math.round(actuallyDue)} on credit.`
+          : `Bill ${billNo} saved · paid in full.`
       )
       navigate(`/sales/${result.sale.id}`)
     } catch (err) {
@@ -421,6 +426,7 @@ export function NewSale() {
               onClick={() => {
                 setBuyer(b.key)
                 setError(null)
+                setAmountPaid('')
                 if (b.key === 'walkin') setCustomerId('')
               }}
               className={clsx(
@@ -470,17 +476,26 @@ export function NewSale() {
           ) : null}
         </div>
 
-        {buyer === 'walkin' ? (
-          <div className="text-[12px] text-muted mb-3">Walk-in customers pay the full amount at the counter.</div>
+        {buyer !== 'credit' ? (
+          <div className="text-[12px] text-muted mb-3">
+            {buyer === 'walkin' ? 'Walk-in customers pay' : 'Retail customers pay'} the full amount now.
+            Type a smaller amount only if they are paying part.
+          </div>
         ) : (
+          <div className="text-[12px] text-muted mb-3">
+            Leave this blank to put the whole bill on credit.
+          </div>
+        )}
+
+        {buyer !== 'walkin' ? (
           <input
             className="field mb-3"
             inputMode="decimal"
-            placeholder={`0 of ₹${formatNum(total)}`}
+            placeholder={`${formatNum(paid)} of ₹${formatNum(total)}`}
             value={amountPaid}
             onChange={(e) => setAmountPaid(e.target.value.replace(/[^\d.]/g, ''))}
           />
-        )}
+        ) : null}
 
         {buyer !== 'walkin' && paid > 0 ? (
           <div className="flex gap-2 mb-3">

@@ -144,3 +144,84 @@ export async function buildSyncPayload(
       return payload
   }
 }
+
+/**
+ * A stock balance is a small counter row, not a document. Publishing it lets a
+ * second device know what is on hand and sell it without re-entering stock.
+ */
+export function stockBalancePayload(balance: {
+  id: string
+  variant_id: string
+  holder_key: string
+  location_id?: string | null
+  stock_pool_id?: string | null
+  sellable_qty: number
+  damaged_qty: number
+  in_transit_qty: number
+  holder_type: string
+  has_negative_override: boolean
+  updated_at: string
+}) {
+  return {
+    table: 'stock_balances',
+    row: {
+      id: balance.id,
+      variant_id: balance.variant_id,
+      holder_key: balance.holder_key,
+      holder_type: balance.holder_type,
+      location_id: balance.location_id ?? null,
+      stock_pool_id: balance.stock_pool_id ?? null,
+      sellable_qty: balance.sellable_qty,
+      damaged_qty: balance.damaged_qty,
+      in_transit_qty: balance.in_transit_qty,
+      has_negative_override: balance.has_negative_override,
+      updated_at: balance.updated_at,
+    },
+  }
+}
+
+/**
+ * A stock layer (lot) is the actual goods: which product, where it is sitting
+ * and how much of it is left. Publishing both the lot and its running total is
+ * what lets a second device sell real stock instead of a phantom count.
+ */
+export function stockLotPayload(lot: {
+  id: string
+  variant_id: string
+  holder_key: string
+  holder_type: string
+  location_id?: string | null
+  stock_pool_id?: string | null
+  source_type: string
+  source_id?: string
+  received_at: string
+  initial_qty: number
+  remaining_qty: number
+  unit_cost?: number | null
+  freight_allocated_per_unit: number
+  landed_unit_cost?: number | null
+  is_provisional_cost: boolean
+  created_at: string
+}) {
+  return {
+    table: 'stock_lots',
+    row: {
+      id: lot.id,
+      variant_id: lot.variant_id,
+      holder_key: lot.holder_key,
+      holder_type: lot.holder_type,
+      location_id: lot.location_id ?? null,
+      stock_pool_id: lot.stock_pool_id ?? null,
+      source_type: lot.source_type,
+      source_id: lot.source_id ?? null,
+      received_at: lot.received_at,
+      initial_qty: lot.initial_qty,
+      remaining_qty: lot.remaining_qty,
+      unit_cost: lot.unit_cost ?? null,
+      freight_allocated_per_unit: lot.freight_allocated_per_unit,
+      landed_unit_cost: lot.landed_unit_cost ?? null,
+      is_provisional_cost: lot.is_provisional_cost,
+      created_at: lot.created_at,
+    },
+  }
+}

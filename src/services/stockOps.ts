@@ -72,8 +72,12 @@ export async function postOpeningStock(
   return targetDb.transaction('rw', targetDb.tables, async () => {
     const variant = await targetDb.product_variants.get(input.variant_id)
     if (!variant) throw new BusinessRuleError('Product not found.', 'NOT_FOUND')
-    if (!variant.allowed_sale_units.includes(input.unit) && input.unit !== variant.base_unit) {
-      throw new BusinessRuleError(`Use one of the product's valid units: ${variant.allowed_sale_units.join(', ')}.`)
+    const validUnits =
+      Array.isArray(variant.allowed_sale_units) && variant.allowed_sale_units.length
+        ? variant.allowed_sale_units
+        : [variant.base_unit]
+    if (!validUnits.includes(input.unit) && input.unit !== variant.base_unit) {
+      throw new BusinessRuleError(`Use one of the product's valid units: ${validUnits.join(', ')}.`)
     }
     if (input.unit !== variant.base_unit && variant.base_unit === 'sqft' && !variant.area_sqft && !variant.width_ft) {
       throw new BusinessRuleError('Verified dimensions are required to convert this opening quantity to square feet.')

@@ -43,9 +43,12 @@ export async function generateSku(
   const prefix = prefixForCategory(categoryId, skuPrefix)
   const seq = await nextSequence(`sku:${prefix}`, targetDb)
   const number = 100000 + seq
+  // the permanent SKU counts per category, but the temporary one must be unique
+  // across the whole device or two categories collide before they ever sync
+  const deviceSeq = await nextSequence(`tempsku:${deviceCode}`, targetDb)
   return {
     sku: `SRA-${prefix}-${pad(number, 6)}`,
-    localTempSku: `TMP-${deviceCode}-${pad(seq, 4)}`,
+    localTempSku: `TMP-${deviceCode}-${pad(deviceSeq, 4)}`,
   }
 }
 

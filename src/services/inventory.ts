@@ -7,6 +7,8 @@ import type {
 } from '../types/domain'
 import type { SraCarpetsDatabase } from '../db/dexie'
 import { uuid, nowISO } from '../lib/ids'
+import { enqueueOutbox } from './audit'
+import { stockBalancePayload, stockLotPayload } from './syncPayload'
 
 export function holderKeyFor(params: {
   holderType: 'location' | 'pool'
@@ -71,7 +73,23 @@ export async function applyBalanceDelta(delta: BalanceDelta, targetDb: SraCarpet
   if (delta.hasNegativeOverride) row.has_negative_override = true
   row.updated_at = now
   await targetDb.stock_balances.put(row)
+  await queueBalanceSync(row, targetDb).catch(() => undefined)
   return row
+}
+
+/**
+ * Publishes the current on-hand figure for one product at one place. Without
+ * this a second device learns the product exists but believes it has none.
+ */
+export async function queueBalanceSync(row: StockBalance, targetDb: SraCarpetsDatabase): Promise<void> {
+  await enqueueOutbox(
+    {
+      actionType: 'upsert_stock_balance',
+      idempotencyKey: `stock_balance:${row.variant_id}:${row.holder_key}`,
+      payload: stockBalancePayload(row) as unknown as Record<string, unknown>,
+    },
+    targetDb
+  )
 }
 
 export interface MovementInput {
@@ -185,6 +203,7 @@ export async function consumeFifo(
     result.totalCost = Math.round((result.totalCost + cost) * 100) / 100
     lot.remaining_qty = toQty(lot.remaining_qty - take)
     await targetDb.stock_lots.put(lot)
+    await queueLotSync(lot, targetDb).catch(() => undefined)
     remaining = toQty(remaining - take)
   }
 
@@ -265,7 +284,20 @@ export async function createStockLot(
     created_at: nowISO(),
   }
   await targetDb.stock_lots.put(lot)
+  await queueLotSync(lot, targetDb).catch(() => undefined)
   return lot
+}
+
+/** Publishes one stock layer so other devices carry the same real goods. */
+export async function queueLotSync(lot: StockLot, targetDb: SraCarpetsDatabase): Promise<void> {
+  await enqueueOutbox(
+    {
+      actionType: 'upsert_stock_lot',
+      idempotencyKey: `stock_lot:${lot.id}`,
+      payload: stockLotPayload(lot) as unknown as Record<string, unknown>,
+    },
+    targetDb
+  )
 }
 
 /** Weighted average landed cost of currently available lots (for transfers / valuations). */

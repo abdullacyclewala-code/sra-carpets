@@ -244,6 +244,26 @@ async function resolveDuplicateNumber(
     return true
   }
 
+  // --- temporary SKU collision ---
+  // local_temp_sku only exists to label a row before it reaches the cloud. Two
+  // devices can mint the same value, so on a clash the cloud's copy wins and
+  // this row drops its marker rather than failing forever.
+  if (/local_temp_sku_key/i.test(message)) {
+    const product = payload.product as Record<string, unknown> | undefined
+    const variants = (payload.variants as Array<Record<string, unknown>> | undefined) ?? []
+    if (product?.id) {
+      await targetDb.products.update(product.id as string, { local_temp_sku: undefined } as never)
+      if (product) delete (product as Record<string, unknown>).local_temp_sku
+    }
+    for (const v of variants) {
+      if (v.id) {
+        await targetDb.product_variants.update(v.id as string, { local_temp_sku: undefined } as never)
+        delete (v as Record<string, unknown>).local_temp_sku
+      }
+    }
+    return product?.id !== undefined
+  }
+
   // --- SKU collision ---
   if (/products_sku_key/i.test(message) || /variant_sku/i.test(message)) {
     const product = (payload.product ?? payload.variant) as Record<string, unknown> | undefined
@@ -274,6 +294,8 @@ async function resolveDuplicateNumber(
 
 const ACTION_RPC: Record<string, string> = {
   upsert_category: 'rpc_push_master_record',
+  upsert_stock_balance: 'rpc_push_master_record',
+  upsert_stock_lot: 'rpc_push_master_record',
   upsert_product: 'rpc_push_master_record',
   upsert_customer: 'rpc_push_master_record',
   upsert_supplier: 'rpc_push_master_record',

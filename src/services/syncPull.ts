@@ -64,6 +64,16 @@ export interface PullSummary {
   errors: string[]
 }
 
+/** A balance row is identified by the place holding the goods, not by id. */
+function withHolderKey(row: Record<string, unknown>): Record<string, unknown> {
+  if (row.holder_key) return row
+  const pool = row.stock_pool_id as string | null | undefined
+  const loc = row.location_id as string | null | undefined
+  if (row.holder_type === 'pool' && pool) return { ...row, holder_key: `pool:${pool}` }
+  if (loc) return { ...row, holder_key: `loc:${loc}` }
+  return row
+}
+
 function ts(row: Record<string, unknown>): string {
   const v = (row.updated_at ?? row.created_at ?? row.received_at ?? row.payment_date ?? row.sale_date) as string | undefined
   return typeof v === 'string' ? v : ''
@@ -80,8 +90,7 @@ export async function runPullDown(
   if (!authData?.session) return summary
 
   for (const table of PULL_ORDER) {
-    const local = (targetDb as unknown as Record<string, { bulkPut?: unknown; bulkGet?: unknown }>)[table]
-    if (!local || typeof local.bulkPut !== 'function' || typeof local.bulkGet !== 'function') continue
+    try {
 
     const checkpoint = await targetDb.sync_checkpoints.get(table)
     const since = checkpoint?.last_pulled_at ?? null
@@ -111,6 +120,11 @@ export async function runPullDown(
     }
 
     await mergeRows(table, rows)
+    } catch (err) {
+      // a broken table must never stop the rest of the books from downloading
+      summary.errors.push(`${table}: ${err instanceof Error ? err.message : String(err)}`)
+      continue
+    }
   }
 
   return summary
@@ -130,7 +144,8 @@ export async function runPullDown(
     for (const row of existing) if (row?.id) byId.set(row.id as string, row)
 
     const toWrite: Array<Record<string, unknown>> = []
-    for (const row of rows) {
+    for (const raw of rows) {
+      const row = table === 'stock_balances' ? withHolderKey(raw) : raw
       const current = byId.get(row.id as string)
       if (current) {
         // never clobber a row that has local changes newer than the cloud copy

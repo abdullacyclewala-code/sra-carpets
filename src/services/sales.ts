@@ -192,9 +192,13 @@ async function prepareSale(
         `Enter the actual selling price for ${label}. A bill cannot be posted without a real price.`
       )
     }
-    if (!variant.allowed_sale_units.includes(raw.sale_unit)) {
+    const allowedUnits =
+      Array.isArray(variant.allowed_sale_units) && variant.allowed_sale_units.length
+        ? variant.allowed_sale_units
+        : [variant.base_unit]
+    if (!allowedUnits.includes(raw.sale_unit)) {
       throw new BusinessRuleError(
-        `${label} cannot be sold in ${raw.sale_unit}. Allowed: ${variant.allowed_sale_units.join(', ')}.`
+        `${label} cannot be sold in ${raw.sale_unit}. Allowed: ${allowedUnits.join(', ')}.`
       )
     }
 
