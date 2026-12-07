@@ -60,6 +60,8 @@ export interface ParsedProductLine {
   size: string
   retail: number | null
   wholesale: number | null
+  /** ₹ per square foot when the sheet quotes a rate, else null */
+  rateSqft: number | null
   /** what the shop actually paid per unit, when the sheet says so */
   cost: number | null
   /** how many are on the shelf right now */
@@ -78,20 +80,25 @@ export function parseProductPaste(text: string): ParsedProductLine[] {
     .map((line) => {
       const cells = line.split(/\s*[|\t]\s*/)
       // name | category | size | retail | wholesale | cost | qty — later columns
-      // are optional, so a four-column sheet still reads exactly as before
-      const [name = '', category = '', size = '', retail = '', wholesale = '', cost = '', qty = ''] = cells
+      // are optional, so a four-column sheet still reads exactly as before.
+      // A column written "88/sqft" is read as a rate, not as a piece price.
+      const looksLikeRate = (v: string) => /\/\s*(sq\s*ft|sqft|sf)/i.test(v)
+      const [name = '', category = '', size = '', col4 = '', wholesale = '', cost = '', qty = ''] = cells
       const parseMoney = (v: string): number | null => {
         const cleaned = v.replace(/[₹,\s]/g, '')
         if (!cleaned) return null
         const n = Number(cleaned)
         return Number.isFinite(n) ? n : null
       }
+      // "88/sqft" in the retail column is a rate; a bare number stays a price
+      const retailIsRate = looksLikeRate(col4)
       const row: ParsedProductLine = {
         name: name.trim(),
         category: category.trim(),
         size: size.trim(),
-        retail: parseMoney(retail),
+        retail: retailIsRate ? null : parseMoney(col4),
         wholesale: parseMoney(wholesale),
+        rateSqft: retailIsRate ? parseMoney(col4.replace(/\/.*$/, '')) : null,
         cost: parseMoney(cost),
         qty: parseMoney(qty),
       }

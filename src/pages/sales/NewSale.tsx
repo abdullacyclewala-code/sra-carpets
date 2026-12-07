@@ -78,17 +78,33 @@ export function NewSale() {
       if (!priceMap.has(key)) priceMap.set(key, p.new_price ?? 0) // rows come newest-first
     }
 
+    // only the stock that is actually at the place being billed can be sold.
+    // Counting another counter's shelf here would offer goods this counter
+    // does not have, and the bill would fail only at the very end.
+    const holderKeys = await (async () => {
+      if (!location) return new Set<string>()
+      if (location.stock_mode === 'shared_pool' && location.stock_pool_id) {
+        return new Set([`pool:${location.stock_pool_id}`])
+      }
+      return new Set([`loc:${location.id}`])
+    })()
+
     return products.map((product) => {
       const own = variants.filter((v) => v.product_id === product.id)
       return {
         product,
         variants: own.map((v) => {
-          const balance = balances.find((b) => b.variant_id === v.id)
+          const balance = balances.find(
+            (b) => b.variant_id === v.id && holderKeys.has(b.holder_key)
+          ) ?? balances.find((b) => b.variant_id === v.id && b.holder_key.startsWith('loc:') && holderKeys.size === 0)
           return {
             variant: v,
             retail: priceMap.get(`${v.id}:retail`) ?? v.retail_price ?? 0,
             wholesale: priceMap.get(`${v.id}:wholesale`) ?? v.wholesale_price ?? 0,
             stock: balance?.sellable_qty ?? 0,
+            // goods sent but not yet signed for are physically there; showing
+            // them as sellable would overstate what the counter can hand over
+            inTransit: balance?.in_transit_qty ?? 0,
           }
         }),
       }

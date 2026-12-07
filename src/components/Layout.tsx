@@ -65,6 +65,8 @@ const MORE = [
 export function Layout() {
   const staff = useAppStore((s) => s.currentStaff)
   const location = useAppStore((s) => s.currentLocation)
+  const setLocation = useAppStore((s) => s.setLocation)
+  const locations = useAppStore((s) => s.accessibleLocations)
   const settings = useAppStore((s) => s.settings)
   const online = useAppStore((s) => s.online)
   const simulatedOffline = useAppStore((s) => s.simulatedOffline)
@@ -178,11 +180,32 @@ export function Layout() {
       {/* ---------- content ---------- */}
       <div className="flex-1 min-w-0 flex flex-col pb-[190px] lg:pb-0">
         <header className="sticky top-0 z-20 bg-page border-b border-line px-4 lg:px-7 py-3 flex items-center gap-3 no-print safe-top">
-          <div className="lg:hidden min-w-0">
+          <div className="min-w-0">
             <div className="text-[11px] text-muted leading-none">{settings.business_name}</div>
-            <div className="text-[15px] font-bold text-ink truncate leading-tight mt-0.5">
-              {location?.name ?? 'Main Shop'}
-            </div>
+            {/* One person may bill at the shop or at a counter. Tapping the
+                place switches it, so a customer brought to the shop can still
+                have the bill put through the counter that sent them. */}
+            {locations.length > 1 ? (
+              <select
+                className="bg-transparent text-[15px] font-bold text-ink leading-tight mt-0.5 -ml-0.5 max-w-[190px] cursor-pointer"
+                value={location?.id ?? ''}
+                onChange={(e) => {
+                  const next = locations.find((l) => l.id === e.target.value)
+                  if (next) setLocation(next)
+                }}
+                aria-label="Where am I billing"
+              >
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="text-[15px] font-bold text-ink truncate leading-tight mt-0.5">
+                {location?.name ?? 'Main Shop'}
+              </div>
+            )}
           </div>
 
           <div className="ml-auto flex items-center gap-1.5">

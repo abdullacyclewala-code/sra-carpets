@@ -25,6 +25,8 @@ interface Row {
   category: string
   size: string
   retail: string
+  /** ₹ per square foot — fills the retail price in from the size */
+  rateSqft: string
   wholesale: string
   qty: string
   cost: string
@@ -37,6 +39,7 @@ const emptyRow = (): Row => ({
   category: '',
   size: '',
   retail: '',
+  rateSqft: '',
   wholesale: '',
   qty: '',
   cost: '',
@@ -79,6 +82,7 @@ export function BulkAdd() {
       category: p.category,
       size: p.size,
       retail: p.retail !== null ? String(p.retail) : '',
+      rateSqft: p.rateSqft !== null ? String(p.rateSqft) : '',
       wholesale: p.wholesale !== null ? String(p.wholesale) : '',
       qty: p.qty !== null ? String(p.qty) : '',
       cost: p.cost !== null ? String(p.cost) : '',
@@ -120,6 +124,8 @@ export function BulkAdd() {
               default_sale_unit: r.unit,
               retail_price: r.retail ? Number(r.retail) : null,
               wholesale_price: r.wholesale ? Number(r.wholesale) : null,
+              // "₹88 a sqft" — createProduct works the whole price out from the size
+              retail_rate_per_sqft: r.rateSqft ? Number(r.rateSqft) : null,
             },
           ],
         }
@@ -198,8 +204,8 @@ export function BulkAdd() {
       </div>
 
       {/* column guide — only on wide screens, where columns line up */}
-      <div className="hidden md:grid grid-cols-[1.6fr_1fr_0.9fr_0.8fr_0.8fr_0.7fr_0.7fr_auto] gap-2 px-1 mb-1.5">
-        {['Product', 'Category', 'Size', 'Retail ₹', 'Wholesale ₹', 'Qty', 'Cost ₹', ''].map((h) => (
+      <div className="hidden md:grid grid-cols-[1.5fr_1fr_0.85fr_0.8fr_0.8fr_0.8fr_0.65fr_0.65fr_auto] gap-2 px-1 mb-1.5">
+        {['Product', 'Category', 'Size', 'Rate ₹/sqft', 'Retail ₹', 'Wholesale ₹', 'Qty', 'Cost ₹', ''].map((h) => (
           <div key={h} className="text-[10.5px] font-semibold text-muted uppercase tracking-wide">
             {h}
           </div>
@@ -223,7 +229,7 @@ export function BulkAdd() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-[1.6fr_1fr_0.9fr_0.8fr_0.8fr_0.7fr_0.7fr_auto] gap-2">
+            <div className="grid grid-cols-2 md:grid-cols-[1.5fr_1fr_0.85fr_0.8fr_0.8fr_0.8fr_0.65fr_0.65fr_auto] gap-2">
               <input
                 className={clsx(cellCls, 'col-span-2 md:col-span-1')}
                 placeholder="Product name"
@@ -245,6 +251,15 @@ export function BulkAdd() {
                   placeholder="Size / design"
                   value={r.size}
                   onChange={(e) => update(r.key, { size: e.target.value })}
+                />
+              </Labelled>
+              <Labelled label="Rate ₹/sqft">
+                <input
+                  className={cellCls}
+                  placeholder="₹ / sqft"
+                  inputMode="decimal"
+                  value={r.rateSqft}
+                  onChange={(e) => update(r.key, { rateSqft: e.target.value.replace(/[^\d.]/g, '') })}
                 />
               </Labelled>
               <Labelled label="Retail ₹">
