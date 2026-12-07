@@ -19,6 +19,7 @@ import {
   appendMovement,
   applyBalanceDelta,
   averageLandedCost,
+  consumeFifo,
   createStockLot,
   holderKeyFor,
   toQty,
@@ -328,6 +329,12 @@ export async function dispatchTransfer(
         },
         targetDb
       )
+      // remove the goods from the layers they were sitting in. The balance is
+      // only a counter; the layers are where the goods actually live.
+      const drawn = await consumeFifo(
+        { variantId: variant.id, holderKey: from.holderKey, qty: baseQty },
+        targetDb
+      )
       await applyBalanceDelta(
         {
           variantId: variant.id,
@@ -339,6 +346,7 @@ export async function dispatchTransfer(
         },
         targetDb
       )
+      void drawn
       await appendMovement(
         {
           variantId: variant.id,

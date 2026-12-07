@@ -425,3 +425,58 @@ describe('two costs: what you paid vs what the counter pays', () => {
     expect(counterValue).toBe(14400) // 6 × 2400
   })
 })
+
+describe('stock layers move with the goods', () => {
+  it('sending goods to a counter empties them out of the shop', async () => {
+    // BUG THIS GUARDS: dispatch moved the balance but left the shop's stock
+    // layer untouched, so the same pieces were counted at the shop and at the
+    // counter. Stock valuation and slow-moving reports then overstated by the
+    // whole quantity that had been sent out.
+    const variant = await productAt(1000, 10)
+    const shopHolder = `loc:${SYSTEM_IDS.MAIN_SHOP_LOC}`
+
+    const before = await db.stock_lots.where('holder_key').equals(shopHolder).toArray()
+    expect(before.reduce((n, l) => n + l.remaining_qty, 0)).toBe(10)
+
+    const { counter } = await sendToCounter(variant.id, 5, 1250)
+
+    const after = await db.stock_lots.where('holder_key').equals(shopHolder).toArray()
+    expect(after.reduce((n, l) => n + l.remaining_qty, 0)).toBe(5)
+
+    const counterLots = await db.stock_lots
+      .where({ variant_id: variant.id, holder_key: `loc:${counter}` })
+      .toArray()
+    expect(counterLots.reduce((n, l) => n + l.remaining_qty, 0)).toBe(5)
+
+    // the two ends together hold exactly what the shop started with
+    expect(after.reduce((n, l) => n + l.remaining_qty, 0) + 5).toBe(10)
+
+    // and their values use each side's own cost
+    expect(after[0].unit_cost).toBe(1000)
+    expect(counterLots[0].unit_cost).toBe(1250)
+  })
+
+  it('a sale at the counter does not eat the shop stock', async () => {
+    const variant = await productAt(1000, 10)
+    const { counter } = await sendToCounter(variant.id, 5, 1250)
+    const walkin = (await db.customers.toArray()).find((c) => c.is_walk_in)!
+
+    await postSale(
+      {
+        customer_id: walkin.id,
+        location_id: counter,
+        sale_type: 'retail',
+        invoice_format: 'cash_memo',
+        items: [{ variant_id: variant.id, qty: 2, sale_unit: 'piece', actual_unit_price: 1800 }],
+        payment_lines: [{ method: 'cash', amount: 3600 }],
+      },
+      owner,
+      db
+    )
+
+    const shop = await db.stock_lots.where('holder_key').equals(`loc:${SYSTEM_IDS.MAIN_SHOP_LOC}`).toArray()
+    const atCounter = await db.stock_lots.where('holder_key').equals(`loc:${counter}`).toArray()
+    expect(shop.reduce((n, l) => n + l.remaining_qty, 0)).toBe(5)
+    expect(atCounter.reduce((n, l) => n + l.remaining_qty, 0)).toBe(3)
+  })
+})
