@@ -53,6 +53,10 @@ async function resolveHolder(locationId: string, targetDb: SraCarpetsDatabase) {
  * prices for the same goods, whichever sells first consumes the other's
  * cheaper layer and the shop quietly loses the difference. One pile, one price
  * — a counter that needs its own price keeps its own stock instead.
+ *
+ * Only an explicitly typed counter price is policed. Goods sent "at cost" are
+ * priced by whatever the shop paid, and the shop legitimately buys at two
+ * prices over time; that is ordinary FIFO, not a mistake.
  */
 async function assertOnePricePerPile(
   params: { variantId: string; holderKey: string; incomingCost: number | null; excludeTransferId?: string },
@@ -73,11 +77,18 @@ async function assertOnePricePerPile(
   for (const lot of lots) {
     if (lot.remaining_qty <= 0.0005) continue
     if (lot.source_id && arriving.has(lot.source_id)) continue
-    const lotCost = lot.landed_unit_cost ?? lot.unit_cost ?? null
-    if (lotCost === null) continue
-    if (Math.abs(params.incomingCost - lotCost) > 0.005) {
+    if (lot.source_type !== 'transfer' || !lot.source_id) continue
+    const sourceItems = await targetDb.stock_transfer_items
+      .where('transfer_id')
+      .equals(lot.source_id)
+      .toArray()
+    const source = sourceItems.find((i) => i.variant_id === lot.variant_id)
+    // sent at cost — the price is the shop's own cost, which may differ per
+    // purchase; that is normal FIFO and must not be blocked
+    if (!source || source.counter_unit_cost === null || source.counter_unit_cost === undefined) continue
+    if (Math.abs(params.incomingCost - source.counter_unit_cost) > 0.005) {
       throw new BusinessRuleError(
-        `These goods are already in this shared pile at ₹${lotCost.toFixed(2)} each, ` +
+        `These goods are already in this shared pile at ₹${source.counter_unit_cost.toFixed(2)} each, ` +
           `and you are sending at ₹${params.incomingCost.toFixed(2)}. ` +
           'A shared pile can only hold one price per item. Send at the same price, ' +
           'or give this counter its own stock if it needs a different price.'

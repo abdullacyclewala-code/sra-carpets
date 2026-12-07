@@ -263,3 +263,40 @@ describe('one pile means one price', () => {
     await send(b.locationId, 1100)
   })
 })
+
+describe('at-cost goods into a pool stay ordinary FIFO', () => {
+  it('allows a second purchase at a different shop cost to join the same pile', async () => {
+    const variant = await stockShop(5, 1000)
+    const poolId = (await createStockPool({ name: 'Nearby pile' } as never, owner, db)) as unknown as string
+    const a = await createCounterLocation(
+      { name: 'Counter A', code: 'CA', stock_mode: 'shared_pool', stock_pool_id: poolId },
+      owner,
+      db
+    )
+    const sendAtCost = async () => {
+      const t = await dispatchTransfer(
+        {
+          from_location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+          to_location_id: a.locationId,
+          items: [{ variant_id: variant.id, qty: 1, unit: 'piece' }],
+        },
+        owner,
+        db
+      )
+      const items = await db.stock_transfer_items.where('transfer_id').equals(t.id).toArray()
+      await receiveTransfer(
+        { transfer_id: t.id, lines: items.map((i) => ({ transfer_item_id: i.id, received_qty: i.sent_qty })) },
+        owner,
+        db
+      )
+    }
+    await sendAtCost()
+    // the shop buys more of the same item at a higher price — normal, allowed
+    await postOpeningStock(
+      { variant_id: variant.id, location_id: SYSTEM_IDS.MAIN_SHOP_LOC, qty: 5, unit: 'piece', unit_cost: 1100 },
+      owner,
+      db
+    )
+    await expect(sendAtCost()).resolves.toBeUndefined()
+  })
+})
