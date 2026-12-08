@@ -224,3 +224,39 @@ describe('the counter profit rule', () => {
     expect(rule.source).toBe('shop')
   })
 })
+
+describe('taking a product off the shelf', () => {
+  it('hides it from the shop without erasing its history', async () => {
+    const { product, variant } = await makeProduct()
+
+    // sell one first, so there is history worth protecting
+    await db.product_variants.get(variant.id)
+    await db.sales.put({
+      id: 'sale-1',
+      invoice_number: 'SRA/2026-27/0001',
+      customer_id: SYSTEM_IDS.WALKIN_CUSTOMER,
+      location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+      sale_type: 'retail',
+      invoice_format: 'cash_memo',
+      sale_date: '2026-12-08',
+      subtotal: 1320,
+      discount_total: 0,
+      tax_total: 0,
+      grand_total: 1320,
+      amount_paid: 1320,
+      balance_due: 0,
+      status: 'posted',
+      created_by: SYSTEM_IDS.OWNER,
+      created_at: '2026-12-08T10:00:00Z',
+      updated_at: '2026-12-08T10:00:00Z',
+    } as never)
+
+    await updateProduct({ product_id: product.id, is_active: false }, owner(), db)
+
+    const hidden = await db.products.get(product.id)
+    expect(hidden?.is_active).toBe(false)
+    // the sale and the variant are untouched
+    expect(await db.sales.get('sale-1')).toBeTruthy()
+    expect((await db.product_variants.get(variant.id))?.is_active).toBe(true)
+  })
+})

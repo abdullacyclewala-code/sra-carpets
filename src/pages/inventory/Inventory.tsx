@@ -218,6 +218,27 @@ export function Inventory() {
     }
   }
 
+  /**
+   * Take a product off the shelf without erasing its history.
+   *
+   * A sold carpet's bill must keep naming it, so nothing is ever hard-deleted.
+   * The product simply stops being offered: it leaves Stock, the bill screen
+   * and every picker, and the change syncs like any other.
+   */
+  async function deactivateProduct() {
+    if (!openRow || !staff) return
+    setBusy(true)
+    try {
+      await updateProduct({ product_id: openRow.productId, is_active: false }, staff)
+      toast('success', `${openRow.name} taken off the shelf. Past bills keep it.`)
+      setOpenRow(null)
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not remove it.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function addStock() {
     if (!openRow || !staff || !location) return
     const n = Number(qty)
@@ -628,6 +649,16 @@ export function Inventory() {
                 <button className="btn btn-primary w-full !min-h-[50px]" disabled={busy} onClick={() => void saveEdit()}>
                   {busy ? 'Saving…' : 'Save changes'}
                 </button>
+                <button
+                  className="btn btn-secondary w-full mt-2 !text-danger !border-danger/40"
+                  disabled={busy}
+                  onClick={() => void deactivateProduct()}
+                >
+                  Remove from the shelf
+                </button>
+                <div className="text-[11px] text-muted mt-1.5 text-center">
+                  It disappears from Stock and from new bills. Old bills still name it.
+                </div>
               </>
             ) : null}
           </div>
