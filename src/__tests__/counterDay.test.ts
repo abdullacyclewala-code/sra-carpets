@@ -174,3 +174,53 @@ describe('a counter day from two numbers', () => {
     expect(await counterMarkup(locationId, db)).toBeCloseTo(0.2, 6)
   })
 })
+
+describe('catching up an old day', () => {
+  it('a counter day entered for the 7th is stamped the 7th, not today', async () => {
+    const { variantId, locationId } = await stocked()
+
+    const result = await recordCounterDay(
+      {
+        location_id: locationId,
+        sold_amount: 1000,
+        employee_profit: 200,
+        markup_pct: 0,
+        cash_paid: 0,
+        upi_paid: 800,
+        sale_date: '2026-12-07',
+      } as never,
+      owner,
+      db
+    )
+
+    // the settlement is filed under the chosen day
+    const saved = await db.app_meta.get(`counter_day:${result.settlement_id}`)
+    expect((saved?.value as { sale_date: string }).sale_date).toBe('2026-12-07')
+
+    // and so are the book entries that came out of it
+    const entries = await db.journal_entries.toArray()
+    const dated = entries.filter((e) => String(e.entry_date).startsWith('2026-12-07'))
+    expect(dated.length).toBeGreaterThan(0)
+
+    void variantId
+  })
+
+  it('a day with no date still lands on today', async () => {
+    const { locationId } = await stocked()
+    const result = await recordCounterDay(
+      {
+        location_id: locationId,
+        sold_amount: 1000,
+        employee_profit: 200,
+        markup_pct: 0,
+        cash_paid: 0,
+        upi_paid: 800,
+      } as never,
+      owner,
+      db
+    )
+    const saved = await db.app_meta.get(`counter_day:${result.settlement_id}`)
+    const today = new Date().toISOString().slice(0, 10)
+    expect((saved?.value as { sale_date: string }).sale_date).toBe(today)
+  })
+})

@@ -14,6 +14,7 @@ import {
 } from '../services/counterDay'
 import { allCounterAccounts, type CounterAccount } from '../services/counterAccount'
 import { formatNum } from '../lib/sizeAndUnits'
+import { todayISODate } from '../lib/ids'
 import type { Location } from '../types/domain'
 
 /**
@@ -45,6 +46,8 @@ export function CounterDay() {
   )
 
   const [active, setActive] = useState<Location | null>(null)
+  /** which day's figures these are - today unless the shop is catching up */
+  const [saleDate, setSaleDate] = useState(todayISODate())
   const [sold, setSold] = useState('')
   const [hisProfit, setHisProfit] = useState('')
   const [markupPct, setMarkupPct] = useState('20')
@@ -112,6 +115,8 @@ export function CounterDay() {
           markup_pct: markup,
           cash_paid: cashN,
           upi_paid: upiN,
+          // the screen owns the day; the service already knows how to stamp it
+          sale_date: saleDate,
           expense_lines: expenseLines
             .filter((l) => l.category_id && Number(l.amount) > 0)
             .map((l) => ({ category_id: l.category_id, amount: Number(l.amount) })),
@@ -194,6 +199,21 @@ export function CounterDay() {
           </div>
 
           <div className="mt-4 space-y-3">
+            <div>
+              <label className="label">Which day are these figures for?</label>
+              <input
+                className="field !w-[150px] text-[15px] font-semibold"
+                type="date"
+                value={saleDate}
+                max={todayISODate()}
+                onChange={(e) => setSaleDate(e.target.value || todayISODate())}
+              />
+              {saleDate !== todayISODate() ? (
+                <div className="text-[10.5px] text-warning mt-1">
+                  Catching up: this will be recorded as {saleDate}, not today.
+                </div>
+              ) : null}
+            </div>
             <div>
               <label className="label">How much did the counter sell today?</label>
               <input
