@@ -107,8 +107,15 @@ export function Inventory() {
           wholesale: priceMap.get(`${v.id}:wholesale`) ?? v.wholesale_price ?? 0,
           cost: (() => {
             const c = costMap.get(v.id)
+            // the lots on this shelf give the true paid price; if they are missing
+            // (an older download, or the goods are elsewhere) fall back to the
+            // reference cost rather than showing nothing
             if (c && c.qty > 0) return c.value / c.qty
-            return v.net_rate_reference ?? 0
+            if (v.net_rate_reference) return v.net_rate_reference
+            const lastNetRate = prices
+              .filter((p) => p.variant_id === v.id && p.price_type === 'net_rate')
+              .sort((a, b) => String(b.effective_from).localeCompare(String(a.effective_from)))[0]
+            return lastNetRate?.new_price ?? 0
           })(),
           stock: balance?.sellable_qty ?? 0,
         }

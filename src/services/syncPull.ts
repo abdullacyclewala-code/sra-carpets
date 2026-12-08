@@ -86,18 +86,30 @@ function ts(row: Record<string, unknown>): string {
  * have a key are left exactly as they are.
  */
 export async function repairMissingHolderKeys(targetDb: SraCarpetsDatabase = db): Promise<number> {
-  const rows = await targetDb.stock_balances.toArray()
   let fixed = 0
-  for (const row of rows) {
-    if (row.holder_key) continue
-    const rebuilt = withHolderKey(row as unknown as Record<string, unknown>) as unknown as {
-      holder_key?: string
-    }
-    if (rebuilt.holder_key) {
-      await targetDb.stock_balances.put({ ...row, holder_key: rebuilt.holder_key })
+  // Dexie types differ per table, so walk them as plain rows and write back.
+  const fixTable = async (
+    read: () => Promise<Array<{ id: string; holder_key?: string; holder_type?: string; location_id?: string | null; stock_pool_id?: string | null }>>,
+    write: (row: { id: string; holder_key: string } & Record<string, unknown>) => Promise<unknown>
+  ) => {
+    for (const row of await read()) {
+      if (row.holder_key) continue
+      const rebuilt = withHolderKey(row as unknown as Record<string, unknown>) as { holder_key?: string }
+      if (!rebuilt.holder_key) continue
+      await write({ ...(row as object), holder_key: rebuilt.holder_key } as { id: string; holder_key: string } & Record<string, unknown>)
       fixed++
     }
   }
+
+  await fixTable(
+    () => targetDb.stock_balances.toArray() as never,
+    (row) => targetDb.stock_balances.put(row as never)
+  )
+  await fixTable(
+    () => targetDb.stock_lots.toArray() as never,
+    (row) => targetDb.stock_lots.put(row as never)
+  )
+
   return fixed
 }
 
@@ -167,7 +179,11 @@ export async function runPullDown(
 
     const toWrite: Array<Record<string, unknown>> = []
     for (const raw of rows) {
-      const row = table === 'stock_balances' ? withHolderKey(raw) : raw
+      // balances and lots are both identified by the place holding the goods;
+      // the server does not expose holder_key, so derive it here or the row
+      // lands with no owner and never shows up under any location.
+      const row =
+        table === 'stock_balances' || table === 'stock_lots' ? withHolderKey(raw) : raw
       const current = byId.get(row.id as string)
       if (current) {
         // never clobber a row that has local changes newer than the cloud copy
