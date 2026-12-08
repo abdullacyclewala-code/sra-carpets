@@ -145,7 +145,13 @@ export function parseSizeExpression(
   // Standard W x L parsing: strip optional trailing "ft" / "feet"
   // "4 × 6 ft" is how the app prints a size, so it must also be able to read it
   // back. A stray trailing unit or spacing must never reject or rewrite a size.
-  const withoutUnitSuffix = trimmed.replace(/\s*(ft|feet|m|mtr|in|inch)\s*$/i, '').trim()
+  //
+  // Inches are the shop's own words too: a doormat is "22/16" meaning 22 in x
+  // 16 in. If the size says inches, believe it — reading it as feet turns a
+  // doormat into a 22 ft carpet and quietly corrupts the area and the tax.
+  const saysInches = /(in|inch|inches|")\s*$/i.test(trimmed)
+  if (saysInches) inputUnit = 'in'
+  const withoutUnitSuffix = trimmed.replace(/\s*(ft|feet|m|mtr|in|inch|inches|")\s*$/i, '').trim()
   const normalised = withoutUnitSuffix.replace(/\s*([*xX×/])\s*/g, '$1')
 
   // Width × length. '/' is included because it is how sizes are written by
@@ -181,8 +187,11 @@ export function parseSizeExpression(
   const lFt = toFeet(rawL, inputUnit)
   const areaSqft = wFt.times(lFt).toDecimalPlaces(4)
 
-  const unitLabel = 'ft'
-  const display = `${cleanNumDisplay(wFt)} × ${cleanNumDisplay(lFt)} ${unitLabel}`
+  const unitLabel = inputUnit === 'in' ? 'in' : 'ft'
+  const display =
+    inputUnit === 'in'
+      ? `${cleanNumDisplay(new Decimal(rawW))} × ${cleanNumDisplay(new Decimal(rawL))} in`
+      : `${cleanNumDisplay(wFt)} × ${cleanNumDisplay(lFt)} ${unitLabel}`
 
   return {
     valid: true,

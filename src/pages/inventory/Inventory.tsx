@@ -438,11 +438,12 @@ export function Inventory() {
                 setCorrectQty('')
                 setCorrectReason('')
                 setEditName(r.name)
-                // prefill with plain dimensions only: the display string may carry
-                // wording ("ft", "round") that must not be sent back on a price edit
+                // Prefill with plain dimensions, but keep the unit the shop
+                // wrote. Dropping "in" made an inches doormat come back as a
+                // feet carpet the moment anyone corrected its price.
                 setEditSize(
                   r.size
-                    .replace(/\s*(ft|feet|round|dia)\s*/gi, ' ')
+                    .replace(/\s*(round|dia)\s*/gi, ' ')
                     .replace(/[×*]/g, 'x')
                     .replace(/\s+/g, ' ')
                     .trim()
