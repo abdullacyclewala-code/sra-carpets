@@ -389,13 +389,20 @@ function ErasePhone() {
             <input type="checkbox" checked={keepAuth} onChange={(e) => setKeepAuth(e.target.checked)} disabled={busy} />
             Keep me signed in to the cloud
           </label>
+          {pending > 0 ? (
+            <div className="mb-3 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger">
+              Erase is blocked while {pending} change{pending === 1 ? '' : 's'} {pending === 1 ? 'is' : 'are'} still on this phone.
+              Send {pending === 1 ? 'it' : 'them'} first, or those pieces stay here and never reach the cloud.
+            </div>
+          ) : null}
           <div className="flex gap-2">
             <button className="btn btn-secondary flex-1" onClick={() => { setOpen(false); setConfirmWord('') }} disabled={busy}>
               Cancel
             </button>
             <button
               className="btn btn-primary flex-1 !bg-danger !text-white"
-              disabled={busy || confirmWord !== 'ERASE'}
+              disabled={busy || confirmWord !== 'ERASE' || pending > 0}
+              title={pending > 0 ? 'Send the waiting changes first' : undefined}
               onClick={() => void doErase()}
             >
               {busy ? 'Erasing...' : 'Erase now'}

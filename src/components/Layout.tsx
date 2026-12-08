@@ -330,8 +330,8 @@ function StatusPill({ online, pending, conflicts }: { online: boolean; pending: 
   }
   if (pending > 0) {
     return (
-      <span className="badge badge-warning" title="Saved here, waiting to reach the cloud">
-        <Cloud size={12} /> {pending} waiting
+      <span className="badge badge-warning" title="Saved on this phone. It goes to the cloud by itself in a few seconds - tap to send now.">
+        <Cloud size={12} /> {pending} sending…
       </span>
     )
   }

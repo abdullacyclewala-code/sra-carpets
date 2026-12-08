@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useAutoSync } from './hooks/useAutoSync'
 import { HashRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureSystemBootstrap, getBusinessSettings, db } from './db/dexie'
@@ -30,6 +31,9 @@ export default function App() {
   const [ready, setReady] = useState(false)
   const [bootError, setBootError] = useState<string | null>(null)
   const setSettings = useAppStore((s) => s.setSettings)
+
+  // cloud stays in step on its own - no refresh button needed
+  useAutoSync()
 
   useEffect(() => {
     void (async () => {
