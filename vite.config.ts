@@ -38,6 +38,9 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         navigateFallback: 'index.html',
+        // the escape hatch must always come from the network, never the cache
+        navigateFallbackDenylist: [/reset\.html/],
+        globIgnores: ['**/reset.html'],
       },
     }),
   ],

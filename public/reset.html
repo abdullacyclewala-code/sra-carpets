@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Refreshing SRA Carpets</title>
+    <style>
+      body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+           background:#142B4A;color:#fff;font-family:Georgia,'Times New Roman',serif;text-align:center;padding:24px}
+      h1{font-size:19px;margin:0 0 10px}
+      p{font-size:14px;line-height:1.5;color:#a9b8c9;margin:0 0 6px}
+      .done{color:#7ee0a1}
+      button{margin-top:18px;background:#e2b04a;color:#14243a;border:0;border-radius:12px;
+             padding:13px 22px;font-size:15px;font-weight:700;font-family:inherit}
+    </style>
+  </head>
+  <body>
+    <div>
+      <h1>Clearing the old copy…</h1>
+      <p id="msg">Your bills and stock are not touched.</p>
+      <button id="go" style="display:none" onclick="location.replace('./')">Open SRA Carpets</button>
+    </div>
+    <script>
+      // This page exists for one reason: a phone that installed the app before
+      // it could update itself is stuck on a cached copy for ever. Opening this
+      // page unregisters the old worker and drops its caches, then returns to
+      // the app, which then installs the current build. Local data (IndexedDB)
+      // is deliberately left alone - nothing the shop entered is lost.
+      ;(async () => {
+        const msg = document.getElementById('msg')
+        try {
+          if ('serviceWorker' in navigator) {
+            const regs = await navigator.serviceWorker.getRegistrations()
+            await Promise.all(regs.map((r) => r.unregister()))
+          }
+          if ('caches' in window) {
+            const names = await caches.keys()
+            await Promise.all(names.map((n) => caches.delete(n)))
+          }
+          msg.textContent = 'Done. Opening the latest version…'
+          msg.className = 'done'
+          setTimeout(() => location.replace('./'), 600)
+        } catch (e) {
+          msg.textContent = 'Could not finish automatically. Tap the button below.'
+          document.getElementById('go').style.display = 'inline-block'
+        }
+      })()
+    </script>
+  </body>
+</html>
