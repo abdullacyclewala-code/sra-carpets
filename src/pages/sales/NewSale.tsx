@@ -43,7 +43,7 @@ interface CartLine {
   ratePerSqft?: number | null
 }
 
-type Buyer = 'walkin' | 'retail' | 'credit'
+type Buyer = 'walkin' | 'retail' | 'credit' | 'wholesale'
 
 export function NewSale() {
   const navigate = useNavigate()
@@ -222,7 +222,13 @@ export function NewSale() {
       return
     }
     if (buyer !== 'walkin' && !customerId) {
-      setError(buyer === 'credit' ? 'Choose the party taking goods on credit.' : 'Choose the retail customer.')
+      setError(
+        buyer === 'credit'
+          ? 'Choose the party taking goods on credit.'
+          : buyer === 'wholesale'
+            ? 'Choose the trade party buying at wholesale.'
+            : 'Choose the retail customer.'
+      )
       return
     }
 
@@ -250,7 +256,7 @@ export function NewSale() {
         {
           customer_id: resolvedCustomerId,
           location_id: location.id,
-          sale_type: buyer === 'retail' ? 'retail' : 'wholesale',
+          sale_type: buyer === 'wholesale' ? 'wholesale' : 'retail',
           invoice_format: buyer === 'credit' ? 'detailed_invoice' : 'cash_memo',
           items,
           payment_lines:
@@ -347,7 +353,10 @@ export function NewSale() {
             variants.map((v) => {
               const inCart = lines.find((l) => l.variantId === v.variant.id)
               const label = v.variant.size_display ?? ''
-              const price = buyer === 'retail' ? v.retail : v.wholesale || v.retail
+              // A walk-in pays the shop's retail price, exactly like a named
+              // retail customer. Wholesale is a deliberate choice, never the
+              // default a counter falls into.
+              const price = buyer === 'wholesale' ? v.wholesale || v.retail : v.retail
               if (price <= 0 && !inCart) {
                 // nothing to sell at yet; still tappable if already priced in the cart
               }
@@ -507,6 +516,7 @@ export function NewSale() {
               { key: 'walkin', title: 'Walk-in', hint: 'Pays now' },
               { key: 'retail', title: 'Retail', hint: 'Named, pays now' },
               { key: 'credit', title: 'Credit', hint: 'Pays later' },
+              { key: 'wholesale', title: 'Wholesale', hint: 'Trade rate' },
             ] as const
           ).map((b) => (
             <button
