@@ -13,35 +13,40 @@ import { describe, it, expect } from 'vitest'
  * expression the screen uses, so they fail loudly if the expression drifts.
  */
 
-type Buyer = 'walkin' | 'retail' | 'credit' | 'wholesale'
+type Buyer = 'walkin' | 'retail' | 'credit'
 
-/** exactly what the bill row computes today */
-function priceFor(buyer: Buyer, retail: number, wholesale: number): number {
-  return buyer === 'wholesale' ? wholesale || retail : retail
+/**
+ * Exactly what the bill row computes today.
+ *
+ * The shop quotes ONE selling price per item. Wholesale is not a second price
+ * level - the goods carry the same rate whoever buys, and the counter changes
+ * the figure by hand on the rare bill that needs it.
+ */
+function priceFor(_buyer: Buyer, retail: number): number {
+  return retail
 }
 
 describe('what a customer is charged', () => {
   const RETAIL = 2112 // Sparkle 4x6 -> 24 sqft x 88
   const WHOLESALE = 1800 // 24 sqft x 75
 
-  it('a walk-in pays the retail price, never wholesale', () => {
-    expect(priceFor('walkin', RETAIL, WHOLESALE)).toBe(2112)
+  it('a walk-in pays the selling price', () => {
+    expect(priceFor('walkin', RETAIL)).toBe(2112)
   })
 
-  it('a named retail customer pays the retail price', () => {
-    expect(priceFor('retail', RETAIL, WHOLESALE)).toBe(2112)
+  it('a named retail customer pays the same selling price', () => {
+    expect(priceFor('retail', RETAIL)).toBe(2112)
   })
 
-  it('a credit customer pays the retail price', () => {
-    expect(priceFor('credit', RETAIL, WHOLESALE)).toBe(2112)
+  it('a credit customer pays the same selling price', () => {
+    expect(priceFor('credit', RETAIL)).toBe(2112)
   })
 
-  it('only a deliberate wholesale buyer gets the trade rate', () => {
-    expect(priceFor('wholesale', RETAIL, WHOLESALE)).toBe(1800)
-  })
-
-  it('falls back to retail when no wholesale rate is set', () => {
-    expect(priceFor('wholesale', RETAIL, 0)).toBe(RETAIL)
+  it('nobody is charged the buying price by accident', () => {
+    // the cost is 1,800; it must never surface as what a customer pays
+    for (const b of ['walkin', 'retail', 'credit'] as Buyer[]) {
+      expect(priceFor(b, RETAIL)).not.toBe(WHOLESALE)
+    }
   })
 
   it('the 4x6 at Rs.88 a square foot is Rs.2,112', () => {
