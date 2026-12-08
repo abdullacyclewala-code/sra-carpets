@@ -201,7 +201,10 @@ async function pushItem(
       id: `conflict:${idempotencyKey}`,
       outbox_id: outbox?.id,
       device_code: outbox?.device_code ?? 'UNKNOWN',
-      conflict_type: 'insufficient_stock',
+      // The server rejected the shape of the record, not its quantities. Calling
+      // this 'insufficient stock' sent the shop looking for missing goods that
+      // were never missing.
+      conflict_type: 'record_version_mismatch',
       entity_type: actionType,
       entity_id: idempotencyKey,
       local_payload: payload,

@@ -586,7 +586,25 @@ export async function createCounterLocation(
       {
         actionType: 'upsert_location',
         idempotencyKey: `location:${locationId}`,
-        payload: { location_id: locationId, name: input.name, code: safeCode, stock_mode: input.stock_mode },
+        // The server upserts `row`, so a flattened stub is rejected as an
+        // unrecognised master record. Send the row it can actually write.
+        payload: {
+          table: 'locations',
+          row: {
+            id: locationId,
+            code: safeCode,
+            name: input.name.trim(),
+            location_type: 'counter',
+            stock_mode: input.stock_mode,
+            stock_pool_id: input.stock_mode === 'shared_pool' ? (input.stock_pool_id ?? null) : null,
+            default_cash_account_id: cashId,
+            default_upi_account_id: upiId,
+            default_bank_account_id: bankId,
+            is_active: true,
+            created_at: now,
+            updated_at: now,
+          },
+        },
       },
       targetDb
     )
@@ -686,7 +704,21 @@ export async function createStaff(
     targetDb
   )
   await enqueueOutbox(
-    { actionType: 'upsert_staff', idempotencyKey: `staff:${staffId}`, payload: { staff_id: staffId, name: input.full_name } },
+    {
+      actionType: 'upsert_staff',
+      idempotencyKey: `staff:${staffId}`,
+      // Same trap as locations: the server reads `row`.
+      payload: {
+        table: 'staff_members',
+        row: {
+          id: staffId,
+          full_name: input.full_name.trim(),
+          is_active: true,
+          created_at: now,
+          updated_at: now,
+        },
+      },
+    },
     targetDb
   )
   return staffId
@@ -768,7 +800,7 @@ export async function setStaffActive(
     {
       actionType: 'upsert_staff',
       idempotencyKey: `staff-status:${staffId}:${nowISO()}`,
-      payload: { staff_id: staffId, is_active: isActive },
+      payload: { table: 'staff_members', row: { id: staffId, is_active: isActive, updated_at: nowISO() } },
     },
     targetDb
   )
