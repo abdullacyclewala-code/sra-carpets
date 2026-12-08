@@ -82,7 +82,7 @@ export function Layout() {
   const [syncing, setSyncing] = useState(false)
 
   const pendingCount = useLiveQuery(
-    () => db.sync_outbox.where('status').anyOf('pending', 'failed').count(),
+    () => db.sync_outbox.where('status').anyOf('pending', 'failed', 'processing').count(),
     [],
     0
   )

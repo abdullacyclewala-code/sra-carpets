@@ -100,3 +100,30 @@ describe('getting new stock onto a phone that has fallen behind', () => {
     expect(asked.some((a) => a.table === 'products' && !a.gt)).toBe(true)
   })
 })
+
+describe('a save interrupted mid-flight', () => {
+  it('is picked up again instead of waiting for ever', async () => {
+    // BUG THIS GUARDS: a row is marked 'processing' before it is pushed. If the
+    // phone is locked, refreshed or killed during the push, nothing ever put it
+    // back - the badge said "sending..." for ever and the shop believed the
+    // work was on its way. Only 'pending' and 'failed' were ever read.
+    const { runSync } = await import('../services/syncEngine')
+    const { enqueueOutbox } = await import('../services/audit')
+
+    await enqueueOutbox(
+      { actionType: 'upsert_category', idempotencyKey: 'stranded-1', payload: { category: { id: 'c1', name: 'X' } } },
+      db
+    )
+    const queued = await db.sync_outbox.toArray()
+    expect(queued).toHaveLength(1)
+
+    // the phone died right here
+    await db.sync_outbox.put({ ...queued[0], status: 'processing' })
+
+    // an offline sync cannot send, but it must still rescue the row
+    await runSync(db, null)
+
+    const after = await db.sync_outbox.toArray()
+    expect(after[0].status).toBe('pending')
+  })
+})

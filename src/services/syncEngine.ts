@@ -53,8 +53,18 @@ export async function runSync(
     await queueBootstrapRecords(targetDb).catch(() => 0)
   }
   const summary: SyncRunSummary = { processed: 0, synced: 0, failed: 0, conflicts: 0, remaining: 0 }
+
+  // Anything left mid-flight by a phone that was locked, killed or refreshed
+  // during a push is marked 'processing' and would otherwise never be picked
+  // up again - the badge would sit on "sending..." for ever. Nothing else is
+  // touching these rows now, so put them back in the queue.
+  const stranded = await targetDb.sync_outbox.where('status').equals('processing').toArray()
+  for (const row of stranded) {
+    await targetDb.sync_outbox.put({ ...row, status: 'pending' })
+  }
+
   if (!isBrowserOnline()) {
-    summary.remaining = await targetDb.sync_outbox.where('status').anyOf('pending', 'failed').count()
+    summary.remaining = await targetDb.sync_outbox.where('status').anyOf('pending', 'failed', 'processing').count()
     return summary
   }
 
@@ -111,7 +121,7 @@ export async function runSync(
     }
   }
 
-  summary.remaining = await targetDb.sync_outbox.where('status').anyOf('pending', 'failed').count()
+  summary.remaining = await targetDb.sync_outbox.where('status').anyOf('pending', 'failed', 'processing').count()
 
   // Pull after push: another device's bills arrive here, and a device never
   // overwrites a row it has newer local edits for.

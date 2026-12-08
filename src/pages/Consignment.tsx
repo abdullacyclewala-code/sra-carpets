@@ -208,11 +208,18 @@ export function Consignment() {
           },
           staff
         )
-      } catch {
-        // if the receipt fails the goods stay in transit and show as pending;
-        // nothing is lost and the counter simply cannot sell them yet
+        toast('success', `Goods moved to ${active.name}. They can sell it now.`)
+      } catch (recvErr) {
+        // Nothing is lost - the goods sit in transit - but say so plainly
+        // instead of letting the sheet hang with no word.
+        toast(
+          'warning',
+          `Sent to ${active.name}, but they could not be marked received: ${
+            recvErr instanceof Error ? recvErr.message : 'unknown reason'
+          }. The goods are safe as "in transit"; record them on the counter screen.`
+        )
       }
-      toast('success', `Goods moved to ${active.name}. They can sell it now.`)
+      // the work is finished either way, so never leave the sheet sitting there
       setGiveLines({})
       setCounterPrices({})
       setActive(null)
@@ -538,9 +545,9 @@ export function Consignment() {
                   ) : (
                     <div className="space-y-1.5">
                       {(shopStock ?? []).map((s) => (
-                        <div key={s.variant_id} className="raised px-3 py-2.5 flex items-center gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[13px] font-medium text-ink truncate">{s.label}</div>
+                        <div key={s.variant_id} className="raised px-3 py-2.5 flex items-start gap-2">
+                          <div className="min-w-0 flex-1 pt-0.5">
+                            <div className="text-[13px] font-medium text-ink leading-snug break-words">{s.label}</div>
                             <div className="text-[10.5px] text-muted">
                               {formatNum(s.qty)} {s.unit} in shop ·{' '}
                               {s.actual_cost === null ? (
@@ -566,10 +573,10 @@ export function Consignment() {
                               )
                             })()}
                           </div>
-                          <div className="shrink-0">
-                            <div className="text-[9px] text-muted text-center mb-0.5">send</div>
+                          <div className="shrink-0 w-[56px]">
+                            <div className="text-[9px] text-muted text-center mb-0.5 whitespace-nowrap">send</div>
                             <input
-                              className="field !min-h-0 !py-1.5 !px-2 w-[62px] text-center text-[14px] font-semibold"
+                              className="field !min-h-0 !py-1.5 !px-1 w-full text-center text-[14px] font-semibold"
                               inputMode="decimal"
                               placeholder="0"
                               value={giveLines[s.variant_id] ?? ''}
@@ -581,12 +588,12 @@ export function Consignment() {
                               }
                             />
                           </div>
-                          <div className="shrink-0">
-                            <div className="text-[9px] text-muted text-center mb-0.5">counter pays</div>
+                          <div className="shrink-0 w-[78px]">
+                            <div className="text-[9px] text-muted text-center mb-0.5 whitespace-nowrap">counter pays</div>
                             <input
-                              className="field !min-h-0 !py-1.5 !px-2 w-[74px] text-center text-[14px] font-semibold"
+                              className="field !min-h-0 !py-1.5 !px-1 w-full text-center text-[14px] font-semibold"
                               inputMode="decimal"
-                              placeholder="at cost"
+                              placeholder="cost"
                               value={counterPrices[s.variant_id] ?? ''}
                               onChange={(e) =>
                                 setCounterPrices((prev) => ({

@@ -68,8 +68,20 @@ textarea {
 /* --------------------------------------------------------------------------
    Inputs — dark wells that read clearly in a shop's light
    -------------------------------------------------------------------------- */
+/*
+ * A text well fills its row by default, but must give way when a screen asks
+ * for a specific size. In the built stylesheet .field landed AFTER the width
+ * utilities, so `w-[62px]` was overruled by `width:100%` and a three-column
+ * row exploded into giant boxes. The default now lives in a lower-priority
+ * place, so any width class on the element wins.
+ */
+@layer base {
+  .field {
+    width: 100%;
+  }
+}
+
 .field {
-  width: 100%;
   border: 1px solid var(--color-line);
   border-radius: 12px;
   background: var(--color-panel);
