@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../../db/dexie'
 import { useAppStore } from '../../store/appStore'
 import { Badge, Card, Money, PageHeader, Modal, ErrorNote, ConfirmButton, SyncBadge } from '../../components/ui'
 import { formatNum } from '../../lib/sizeAndUnits'
-import { generateInvoicePdf } from '../../services/invoicePdf'
+import { prepareInvoice, sharePreparedInvoice, isAppleHandset, type PreparedInvoice } from '../../services/invoicePdf'
 import { createSalesReturn, approveHeldSale, rejectHeldSale } from '../../services/sales'
 
 export function SaleDetail() {
@@ -54,6 +54,48 @@ export function SaleDetail() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  // Draw the bill as soon as this screen opens. iPhone only lets a tap open a
+  // window or save a file, and drawing cannot finish inside one tap, so the
+  // file has to be waiting before the finger lands.
+  const [prepared, setPrepared] = useState<PreparedInvoice | null>(null)
+  const [preparing, setPreparing] = useState(true)
+  const [pdfError, setPdfError] = useState<string | null>(null)
+
+  // Only the bill's own contents matter here. `data` is rebuilt whenever any
+  // of its tables change, and redrawing on every live update would leak a
+  // 20 KB object URL each time for no reason.
+  const billSignature = data
+    ? `${data.sale.id}|${data.sale.status}|${data.sale.invoice_number ?? ''}|${data.items.map((i) => `${i.id}:${i.qty}`).join(",")}|${data.items.length}|${data.location?.name ?? ''}`
+    : ''
+
+  useEffect(() => {
+    if (!data) return
+    let alive = true
+    setPreparing(true)
+    setPdfError(null)
+    prepareInvoice({ sale: data.sale, items: data.items, settings, counterName: data.location?.name ?? '' })
+      .then((p) => {
+        if (!alive) {
+          URL.revokeObjectURL(p.url)
+          return
+        }
+        setPrepared((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url)
+          return p
+        })
+      })
+      .catch((err) => {
+        if (alive) setPdfError(err instanceof Error ? err.message : 'The bill could not be drawn.')
+      })
+      .finally(() => {
+        if (alive) setPreparing(false)
+      })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billSignature, settings])
+
   if (!data) {
     return (
       <Card>
@@ -69,9 +111,15 @@ export function SaleDetail() {
     alreadyReturnedByItem.set(ri.sale_item_id, (alreadyReturnedByItem.get(ri.sale_item_id) ?? 0) + ri.qty_returned)
   }
 
-  async function download(kind: 'download' | 'open') {
+
+
+  function download(kind: 'download' | 'open') {
+    if (!prepared) {
+      toast('warning', pdfError ?? 'The bill is still being drawn. Try again in a second.')
+      return
+    }
     try {
-      await generateInvoicePdf({ sale, items, settings, counterName: location?.name ?? '' }, kind)
+      sharePreparedInvoice(prepared, kind)
     } catch (err) {
       toast('error', err instanceof Error ? err.message : 'PDF failed.')
     }
@@ -127,11 +175,15 @@ export function SaleDetail() {
             <button className="btn btn-secondary" onClick={() => navigate('/sales')}>
               All bills
             </button>
-            <button className="btn btn-secondary" onClick={() => void download('download')}>
-              Download PDF
+            <button
+              className="btn btn-secondary"
+              disabled={preparing || !prepared}
+              onClick={() => download('download')}
+            >
+              {preparing ? 'Drawing bill…' : isAppleHandset() ? 'Save / share bill' : 'Download PDF'}
             </button>
-            <button className="btn btn-primary" onClick={() => void download('open')}>
-              Print / open
+            <button className="btn btn-primary" disabled={preparing || !prepared} onClick={() => download('open')}>
+              {preparing ? 'Drawing bill…' : 'Print / open'}
             </button>
             {sale.status === 'posted' ? (
               <button className="btn btn-accent" onClick={() => setReturnOpen(true)}>

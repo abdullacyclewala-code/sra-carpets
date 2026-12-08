@@ -222,27 +222,82 @@ async function renderBlob(input: InvoiceRenderInput): Promise<Blob> {
   return new Blob([new Uint8Array(buffer)], { type: 'application/pdf' })
 }
 
-export async function generateInvoicePdf(input: InvoiceRenderInput, action: PdfAction = 'download'): Promise<Blob | void> {
+export interface PreparedInvoice {
+  blob: Blob
+  url: string
+  filename: string
+}
+
+/**
+ * Draw the bill ahead of the tap.
+ *
+ * iPhone Safari and iPhone Chrome only allow a window to be opened (or a file
+ * to be saved) while the finger is still "in" the tap. Drawing takes a moment,
+ * so opening the window afterwards was silently swallowed as a popup - the
+ * button looked dead. The bill is therefore prepared as soon as the screen
+ * opens, and the tap itself does nothing but show what is already there.
+ */
+export async function prepareInvoice(input: InvoiceRenderInput): Promise<PreparedInvoice> {
   const blob = await renderBlob(input)
+  return { blob, url: URL.createObjectURL(blob), filename: fileSafeName(input) }
+}
 
-  if (action === 'blob') return blob
+/** True on iPhone / iPad, where saving works through the share sheet. */
+export function isAppleHandset(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent
+  const iOS = /iPad|iPhone|iPod/.test(ua)
+  // iPadOS 13+ pretends to be a Mac; the touch points give it away
+  const iPadPretending = /Macintosh/.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1
+  return iOS || iPadPretending
+}
 
-  const url = URL.createObjectURL(blob)
+export function canShareFiles(): boolean {
   try {
-    if (action === 'open') {
-      // A new tab shows the browser's own PDF viewer, where the shop can also
-      // print. If the phone blocks the tab, fall through to a download.
-      const win = window.open(url, '_blank')
-      if (!win) {
-        downloadViaAnchor(url, fileSafeName(input))
-      }
-    } else {
-      downloadViaAnchor(url, fileSafeName(input))
-    }
-  } finally {
-    // give the browser a moment to hand the file over before freeing it
-    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    return Boolean(navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array([1])], 'a.pdf', { type: 'application/pdf' })] }))
+  } catch {
+    return false
   }
+}
+
+/**
+ * Hand the finished bill to the phone. Called straight from the tap, with no
+ * awaiting before the first browser call, so the gesture is still live.
+ *
+ *  - iPhone: the share sheet (Save to Files / Print / WhatsApp / Mail).
+ *  - everywhere else: a new tab showing the PDF, which also has a print
+ *    button; if a tab is blocked, a plain download.
+ */
+export function sharePreparedInvoice(prepared: PreparedInvoice, action: PdfAction): void {
+  const { blob, url, filename } = prepared
+  if (action === 'blob') return
+
+  const file = new File([blob], filename, { type: 'application/pdf' })
+
+  // iPhone Chrome and iPhone Safari both offer the share sheet, which is the
+  // only way to actually save or print a PDF on iOS. It must be called from
+  // inside the tap, which is why the file is drawn before the finger lands.
+  if (canShareFiles()) {
+    void navigator.share({ files: [file], title: filename }).catch(() => {
+      // dismissed, or blocked - fall back to a tab holding the same file
+      openInTab(url, filename)
+    })
+    return
+  }
+
+  openInTab(url, filename)
+}
+
+function openInTab(url: string, filename: string): void {
+  const win = window.open(url, '_blank')
+  if (!win) downloadViaAnchor(url, filename)
+}
+
+/** Kept for callers that have no prepared file: renders, then hands over. */
+export async function generateInvoicePdf(input: InvoiceRenderInput, action: PdfAction = 'download'): Promise<Blob | void> {
+  const prepared = await prepareInvoice(input)
+  if (action === 'blob') return prepared.blob
+  sharePreparedInvoice(prepared, action)
 }
 
 function downloadViaAnchor(url: string, filename: string): void {
