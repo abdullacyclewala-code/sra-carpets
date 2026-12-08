@@ -15,6 +15,10 @@ export function SaleDetail() {
   const settings = useAppStore((s) => s.settings)
   const toast = useAppStore((s) => s.toast)
   const isOwner = staff.role === 'owner'
+  // What the goods cost is the owner's private number. It used to print on the
+  // bill screen for anyone signed in as owner, so it was on display at the
+  // counter. It is now asked for explicitly.
+  const [showCost, setShowCost] = useState(false)
 
   const data = useLiveQuery(async () => {
     if (!id) return null
@@ -196,7 +200,7 @@ export function SaleDetail() {
                     <th className="th text-right">Rate</th>
                     <th className="th text-right">Discount</th>
                     <th className="th text-right">Line total</th>
-                    {isOwner ? <th className="th text-right">COGS (FIFO)</th> : null}
+                    {isOwner && showCost ? <th className="th text-right">COGS (FIFO)</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -222,7 +226,7 @@ export function SaleDetail() {
                         <td className="td text-right"><Money value={i.actual_unit_price} /></td>
                         <td className="td text-right"><Money value={i.line_discount} /></td>
                         <td className="td text-right"><Money value={i.line_total} /></td>
-                        {isOwner ? (
+                        {isOwner && showCost ? (
                           <td className="td text-right">
                             {i.is_provisional_cost ? <Badge tone="warning">Provisional</Badge> : <Money value={i.cogs_total} />}
                           </td>
@@ -327,7 +331,15 @@ export function SaleDetail() {
 
           {isOwner ? (
             <Card>
-              <h2 className="text-[13px] font-bold text-ink mb-2">Profit (owner only)</h2>
+              <button
+                className="w-full flex items-center justify-between text-[13px] font-bold text-ink"
+                onClick={() => setShowCost((v) => !v)}
+              >
+                <span>Profit (owner only)</span>
+                <span className="text-[11.5px] font-medium text-muted">{showCost ? 'Hide from screen' : 'Show'}</span>
+              </button>
+              {showCost ? (
+              <div className="mt-2">
               {sale.has_provisional_cost ? (
                 <div className="text-[12.5px] text-warning">
                   A purchase cost on this bill is provisional. Profit is not final until the real cost is entered in Purchases.
@@ -356,6 +368,12 @@ export function SaleDetail() {
                   </div>
                 </div>
               ) : null}
+              </div>
+              ) : (
+                <p className="text-[11.5px] text-muted mt-1.5">
+                  What you paid for these goods stays hidden while the counter or the customer can see the screen.
+                </p>
+              )}
             </Card>
           ) : (
             <Card>

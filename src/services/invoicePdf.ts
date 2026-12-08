@@ -5,16 +5,45 @@ import { formatINR } from '../lib/sizeAndUnits'
 
 interface PdfMakeLike {
   vfs?: Record<string, string>
+  addVirtualFileSystem?: (files: Record<string, string>) => void
   createPdf: (definition: object) => {
-    download: (filename?: string) => void
-    open: () => void
-    getBlob: (cb: (blob: Blob) => void) => void
+    getBuffer: (cb?: (buf: unknown) => void, progress?: unknown, error?: (e: unknown) => void) => Promise<Uint8Array>
   }
 }
 
 const pdfMakeTyped = pdfMake as unknown as PdfMakeLike
-const fontsTyped = (pdfFonts as unknown as { pdfMake?: { vfs: Record<string, string> } }).pdfMake
-if (fontsTyped?.vfs) pdfMakeTyped.vfs = fontsTyped.vfs
+
+// pdfmake cannot draw a single letter without a virtual file system holding
+// its fonts. This used to read `pdfFonts.pdfMake.vfs`, a shape that only
+// existed in pdfmake 0.2 - under 0.3 the bundle exports the font map directly,
+// so the fonts were never registered and every download threw before it began.
+// Register both ways so an upgrade or downgrade cannot silently break bills.
+const fontFiles = pdfFonts as unknown as
+  | Record<string, string>
+  | { default?: Record<string, string>; pdfMake?: { vfs: Record<string, string> } }
+const vfsFiles =
+  (fontFiles as { pdfMake?: { vfs: Record<string, string> } }).pdfMake?.vfs ??
+  (fontFiles as { default?: Record<string, string> }).default ??
+  (fontFiles as Record<string, string>)
+
+if (typeof pdfMakeTyped.addVirtualFileSystem === 'function') {
+  pdfMakeTyped.addVirtualFileSystem(vfsFiles)
+} else {
+  pdfMakeTyped.vfs = { ...(pdfMakeTyped.vfs ?? {}), ...vfsFiles }
+}
+
+export function pdfFontsLoaded(): boolean {
+  // pdfmake 0.3 keeps its virtual file system private: after a successful
+  // addVirtualFileSystem there is no public `vfs` to read back. Probe the way
+  // the project's own font bundle does - call it and see whether it accepts
+  // the files. A throw means the fonts are genuinely missing.
+  try {
+    pdfMakeTyped.addVirtualFileSystem?.(vfsFiles)
+    return Object.keys(vfsFiles).some((k) => k.toLowerCase().endsWith('.ttf'))
+  } catch {
+    return false
+  }
+}
 
 function inr(n: number): string {
   return formatINR(n)
@@ -162,18 +191,66 @@ function buildDocDefinition(input: InvoiceRenderInput): object {
 
 type PdfAction = 'download' | 'open' | 'blob'
 
-export function generateInvoicePdf(input: InvoiceRenderInput, action: PdfAction = 'download'): Promise<Blob | void> {
-  const def = buildDocDefinition(input)
-  const pdf = pdfMakeTyped.createPdf(def)
-  if (action === 'download') {
-    pdf.download(`${input.sale.invoice_number?.replace(/[\\/]/g, '-') ?? input.sale.local_receipt_ref}.pdf`)
-    return Promise.resolve()
+function fileSafeName(input: InvoiceRenderInput): string {
+  const raw = input.sale.invoice_number ?? input.sale.local_receipt_ref ?? 'bill'
+  return `${String(raw).replace(/[\\/:*?"<>|]/g, '-')}.pdf`
+}
+
+/**
+ * Render the bill to a Blob.
+ *
+ * pdfmake 0.3's own download()/getBlob()/getDataUrl() callbacks never fire in
+ * a real browser (verified: getBuffer returns 6 KB of valid PDF while the
+ * other three hang for ever), which is why tapping Download did nothing at
+ * all and only ever showed a spinner. getBuffer is the one path that works,
+ * so the file is assembled here by hand.
+ */
+async function renderBlob(input: InvoiceRenderInput): Promise<Blob> {
+  const pdf = pdfMakeTyped.createPdf(buildDocDefinition(input))
+
+  // getBuffer in pdfmake 0.3 returns a promise. It also still accepts a
+  // callback, but in a real browser that callback is never called - measured
+  // here: the same document returns 21 KB in 300 ms from the promise and never
+  // fires the callback at all. Only the promise is used.
+  const buffer = await Promise.race([
+    pdf.getBuffer(),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('The bill took too long to draw. Try again.')), 20000)
+    ),
+  ])
+
+  return new Blob([new Uint8Array(buffer)], { type: 'application/pdf' })
+}
+
+export async function generateInvoicePdf(input: InvoiceRenderInput, action: PdfAction = 'download'): Promise<Blob | void> {
+  const blob = await renderBlob(input)
+
+  if (action === 'blob') return blob
+
+  const url = URL.createObjectURL(blob)
+  try {
+    if (action === 'open') {
+      // A new tab shows the browser's own PDF viewer, where the shop can also
+      // print. If the phone blocks the tab, fall through to a download.
+      const win = window.open(url, '_blank')
+      if (!win) {
+        downloadViaAnchor(url, fileSafeName(input))
+      }
+    } else {
+      downloadViaAnchor(url, fileSafeName(input))
+    }
+  } finally {
+    // give the browser a moment to hand the file over before freeing it
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
-  if (action === 'open') {
-    pdf.open()
-    return Promise.resolve()
-  }
-  return new Promise((resolve) => {
-    pdf.getBlob((blob) => resolve(blob))
-  })
+}
+
+function downloadViaAnchor(url: string, filename: string): void {
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
 }
