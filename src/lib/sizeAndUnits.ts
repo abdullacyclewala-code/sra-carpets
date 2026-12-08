@@ -150,7 +150,7 @@ export function parseSizeExpression(
   // 16 in. If the size says inches, believe it — reading it as feet turns a
   // doormat into a 22 ft carpet and quietly corrupts the area and the tax.
   const saysInches = /(in|inch|inches|")\s*$/i.test(trimmed)
-  if (saysInches) inputUnit = 'in'
+  if (saysInches) inputUnit = 'inch'
   const withoutUnitSuffix = trimmed.replace(/\s*(ft|feet|m|mtr|in|inch|inches|")\s*$/i, '').trim()
   const normalised = withoutUnitSuffix.replace(/\s*([*xX×/])\s*/g, '$1')
 
@@ -187,9 +187,9 @@ export function parseSizeExpression(
   const lFt = toFeet(rawL, inputUnit)
   const areaSqft = wFt.times(lFt).toDecimalPlaces(4)
 
-  const unitLabel = inputUnit === 'in' ? 'in' : 'ft'
+  const unitLabel = inputUnit === 'inch' ? 'in' : 'ft'
   const display =
-    inputUnit === 'in'
+    inputUnit === 'inch'
       ? `${cleanNumDisplay(new Decimal(rawW))} × ${cleanNumDisplay(new Decimal(rawL))} in`
       : `${cleanNumDisplay(wFt)} × ${cleanNumDisplay(lFt)} ${unitLabel}`
 

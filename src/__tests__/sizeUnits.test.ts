@@ -16,7 +16,7 @@ describe('sizes as the shop writes them', () => {
   })
 
   it('reads a doormat as inches when told it is inches', () => {
-    const r = parseSizeExpression('16/24', 'rectangle', 'in')
+    const r = parseSizeExpression('16/24', 'rectangle', 'inch')
     expect(r.valid).toBe(true)
     expect(r.areaSqft).toBeCloseTo(2.6667, 3)
     // a doormat must never print as 16 ft across
@@ -38,7 +38,7 @@ describe('sizes as the shop writes them', () => {
   })
 
   it('re-reads its own inch output without changing it', () => {
-    const once = parseSizeExpression('22/16', 'rectangle', 'in')
+    const once = parseSizeExpression('22/16', 'rectangle', 'inch')
     const twice = parseSizeExpression(once.display as string)
     expect(twice.display).toBe(once.display)
     expect(twice.areaSqft).toBe(once.areaSqft)
