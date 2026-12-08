@@ -417,7 +417,15 @@ export function Inventory() {
                 setCorrectQty('')
                 setCorrectReason('')
                 setEditName(r.name)
-                setEditSize(r.size)
+                // prefill with plain dimensions only: the display string may carry
+                // wording ("ft", "round") that must not be sent back on a price edit
+                setEditSize(
+                  r.size
+                    .replace(/\s*(ft|feet|round|dia)\s*/gi, ' ')
+                    .replace(/[×*]/g, 'x')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                )
                 setEditRetail(String(r.retail || ''))
                 setEditCost(r.cost ? String(Math.round(r.cost * 100) / 100) : '')
               }}

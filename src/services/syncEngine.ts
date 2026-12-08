@@ -8,7 +8,7 @@ import { markOutboxFailed, markOutboxSynced } from './audit'
 import { nextInvoiceNumber } from './sequences'
 import { buildSyncPayload } from './syncPayload'
 import { queueBootstrapRecords } from './syncBootstrap'
-import { runPullDown } from './syncPull'
+import { runPullDown, resetPullCheckpoints } from './syncPull'
 
 export function buildSupabaseClient(): SupabaseClient | null {
   const cfg = supabaseConfig()
@@ -109,7 +109,24 @@ export async function runSync(
   // Pull after push: another device's bills arrive here, and a device never
   // overwrites a row it has newer local edits for.
   try {
-    const pulled = await runPullDown(targetDb, client)
+    // Version 2 of the pull watermark: builds before this filtered on created_at,
+    // which stranded every edit ever made on the server. Re-reading everything
+    // once fixes the devices already in the field, and costs one screen of data.
+    const WATERMARK_VERSION = 2
+    const versionKey = 'sra_pull_watermark_version'
+    let full = false
+    try {
+      const seen = Number(localStorage.getItem(versionKey) ?? 0)
+      if (seen < WATERMARK_VERSION) {
+        await resetPullCheckpoints(targetDb)
+        localStorage.setItem(versionKey, String(WATERMARK_VERSION))
+        full = true
+      }
+    } catch {
+      /* storage blocked; carry on with the incremental pull */
+    }
+
+    const pulled = await runPullDown(targetDb, client, { full })
     summary.pulled = pulled.rows
     summary.pulledTables = pulled.tables
   } catch {

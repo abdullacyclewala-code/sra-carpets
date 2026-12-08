@@ -20,9 +20,22 @@ import { nowISO } from '../lib/ids'
  *   - tiny page size keeps memory flat on a low-end counter device
  */
 
-const PAGE = 200
+// A full pull must never silently stop halfway: accounting tables grow without
+// limit, so ask for plenty and let the watermark keep the next pull small.
+const PAGE = 5000
 
 /** Domain tables in dependency order: parents before children. */
+/** The column that moves when a row changes, per table. */
+const TIMESTAMP_COLUMN: Record<string, string> = {
+  product_prices: 'effective_from',
+  stock_movements: 'created_at', // append-only: a movement is never edited
+  sales: 'updated_at',
+  sale_items: 'updated_at',
+  payments: 'created_at',
+  journal_entries: 'created_at',
+  audit_logs: 'created_at',
+}
+
 const PULL_ORDER = [
   'stock_pools',
   'locations',
@@ -113,9 +126,24 @@ export async function repairMissingHolderKeys(targetDb: SraCarpetsDatabase = db)
   return fixed
 }
 
+/**
+ * Forget every table's watermark so the next pull fetches a full copy.
+ *
+ * Needed whenever the watermark itself changes (created_at to updated_at meant
+ * every edit ever made was stranded on the server) or when a device has been
+ * offline long enough to be suspected of drift. A full pull is cheap: the
+ * tables are small and mergeRows never duplicates.
+ */
+export async function resetPullCheckpoints(targetDb: SraCarpetsDatabase = db): Promise<number> {
+  const count = await targetDb.sync_checkpoints.count()
+  await targetDb.sync_checkpoints.clear()
+  return count
+}
+
 export async function runPullDown(
   targetDb: SraCarpetsDatabase = db,
-  client: SupabaseClient | null
+  client: SupabaseClient | null,
+  options: { full?: boolean } = {}
 ): Promise<PullSummary> {
   const summary: PullSummary = { tables: 0, rows: 0, skipped: 0, errors: [] }
   if (!client || !isBrowserOnline()) return summary
@@ -126,7 +154,7 @@ export async function runPullDown(
   for (const table of PULL_ORDER) {
     try {
 
-    const checkpoint = await targetDb.sync_checkpoints.get(table)
+    const checkpoint = options.full ? undefined : await targetDb.sync_checkpoints.get(table)
     const since = checkpoint?.last_pulled_at ?? null
 
     // Not every table has created_at, and RLS returns [] rather than an error
@@ -134,11 +162,18 @@ export async function runPullDown(
     let rows: Array<Record<string, unknown>> = []
     let lastError: string | null = null
 
+    // Pull by the column that changes when a row changes.
+    //
+    // This used to filter on created_at, which never moves after the insert. An
+    // edit made anywhere - a corrected price, a new cost, a renamed product -
+    // was therefore invisible to every other device for ever. updated_at is
+    // maintained by a trigger on the server, so it is the honest watermark.
+    const stamp = TIMESTAMP_COLUMN[table] ?? 'updated_at'
     for (const attempt of ['ordered', 'plain'] as const) {
       let query = client.from(table).select('*')
-      if (attempt === 'ordered') query = query.order('created_at', { ascending: false })
+      if (attempt === 'ordered') query = (query as never as { order: (c: string, o: { ascending: boolean }) => never }).order(stamp, { ascending: false })
       const limited = query.limit(PAGE)
-      const filtered = since && attempt === 'ordered' ? limited.gt('created_at', since) : limited
+      const filtered = since && attempt === 'ordered' ? limited.gt(stamp, since) : limited
       const { data, error } = await filtered
       if (!error && Array.isArray(data)) {
         rows = data as Array<Record<string, unknown>>
