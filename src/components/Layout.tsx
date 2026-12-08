@@ -27,6 +27,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks'
 import { clsx } from 'clsx'
 import { useAppStore } from '../store/appStore'
+import { supabase } from '../services/syncEngine'
 import { writeStoredSession } from '../lib/session'
 import { db } from '../db/dexie'
 import { Toasts } from './ui'
@@ -181,6 +182,7 @@ export function Layout() {
 
       {/* ---------- content ---------- */}
       <div className="flex-1 min-w-0 flex flex-col pb-[190px] lg:pb-0">
+        <CloudBanner />
         <header className="sticky top-0 z-20 bg-page border-b border-line px-4 lg:px-7 py-3 flex items-center gap-3 no-print safe-top">
           <div className="min-w-0">
             <div className="text-[11px] text-muted leading-none">{settings.business_name}</div>
@@ -307,6 +309,95 @@ export function Layout() {
       {!isCloudConfigured() ? (
         <div className="fixed bottom-[86px] lg:bottom-4 left-1/2 -translate-x-1/2 z-20 badge badge-warning no-print hidden">
           <CloudOff size={12} /> Local only — connect the cloud in More → Cloud
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * The phone can only share a book with the other phones while it is signed in.
+ * A counter will never go hunting through tabs to discover that, so say it on
+ * the screen the shop actually opens, and let them sign in right there.
+ */
+function CloudBanner() {
+  const [signedIn, setSignedIn] = useState<boolean | null>(null)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
+  const toast = useAppStore((s) => s.toast)
+
+  useEffect(() => {
+    if (!supabase) return
+    let alive = true
+    void supabase.auth.getSession().then(({ data }) => {
+      if (alive) setSignedIn(Boolean(data.session))
+    })
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      if (alive) setSignedIn(Boolean(session))
+    })
+    return () => {
+      alive = false
+      sub.subscription.unsubscribe()
+    }
+  }, [])
+
+  if (!supabase || signedIn === null || signedIn) return null
+
+  async function signIn() {
+    if (!supabase) return
+    setBusy(true)
+    setErr(null)
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+      if (error) throw new Error(error.message)
+      toast('success', 'Connected. This phone now shares the shop with every other phone.')
+      setOpen(false)
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not sign in.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="no-print bg-warning/15 border-b border-warning/40 px-4 lg:px-7 py-2.5">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-[12.5px] font-semibold text-ink">
+          This phone is working alone — changes here will not reach the other phones.
+        </span>
+        <button className="btn btn-primary !min-h-0 !py-1.5 !px-3 text-[12px]" onClick={() => setOpen((v) => !v)}>
+          {open ? 'Hide' : 'Connect it'}
+        </button>
+      </div>
+      {open ? (
+        <div className="mt-2 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
+          <div>
+            <label className="label">Email</label>
+            <input
+              className="field"
+              type="email"
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="label">Password</label>
+            <input
+              className="field"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+          <button className="btn btn-primary" disabled={busy} onClick={() => void signIn()}>
+            {busy ? 'Connecting…' : 'Connect'}
+          </button>
+          {err ? <div className="text-[12px] text-danger sm:col-span-3">{err}</div> : null}
         </div>
       ) : null}
     </div>
