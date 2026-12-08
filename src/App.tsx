@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAutoSync } from './hooks/useAutoSync'
+import { useLiveUpdates } from './hooks/useLiveUpdates'
 import { HashRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ensureSystemBootstrap, getBusinessSettings, db } from './db/dexie'
@@ -34,6 +35,9 @@ export default function App() {
 
   // cloud stays in step on its own - no refresh button needed
   useAutoSync()
+
+  // changes made on another phone appear here within a second
+  useLiveUpdates()
 
   useEffect(() => {
     void (async () => {
