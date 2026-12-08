@@ -5,8 +5,8 @@ import { Search, Plus, Package, Layers, X, Calculator, AlertTriangle } from 'luc
 import { clsx } from 'clsx'
 import { db } from '../../db/dexie'
 import { useAppStore } from '../../store/appStore'
-import { postOpeningStock } from '../../services/stockOps'
-import { createProduct } from '../../services/catalog'
+import { adjustStockByHand, postOpeningStock } from '../../services/stockOps'
+import { createProduct, updateProduct } from '../../services/catalog'
 import { formatNum, parseSizeExpression } from '../../lib/sizeAndUnits'
 import type { StockUnit } from '../../types/domain'
 
@@ -47,6 +47,15 @@ export function Inventory() {
   const [qty, setQty] = useState('')
   const [cost, setCost] = useState('')
   const [busy, setBusy] = useState(false)
+  /** which job the sheet is doing for the tapped item */
+  const [panel, setPanel] = useState<'add' | 'correct' | 'edit'>('add')
+  const [correction, setCorrection] = useState<'plus' | 'minus'>('plus')
+  const [correctQty, setCorrectQty] = useState('')
+  const [correctReason, setCorrectReason] = useState('')
+  const [editName, setEditName] = useState('')
+  const [editSize, setEditSize] = useState('')
+  const [editRetail, setEditRetail] = useState('')
+  const [editCost, setEditCost] = useState('')
 
   // single-product quick add
   const [addOpen, setAddOpen] = useState(false)
@@ -142,6 +151,72 @@ export function Inventory() {
     const low = all.filter((r) => r.stock <= 0).length
     return { count: all.length, pieces, value, costValue, margin: value - costValue, low }
   }, [rows])
+
+  /** add or remove pieces to fix a counting mistake */
+  async function correctStock() {
+    if (!openRow || !staff || !location) return
+    const n = Number(correctQty)
+    if (!Number.isFinite(n) || n <= 0) {
+      toast('warning', 'Enter how many to add or remove.')
+      return
+    }
+    if (!correctReason.trim()) {
+      toast('warning', 'Say why — a correction without a reason is a mystery later.')
+      return
+    }
+    setBusy(true)
+    try {
+      const res = await adjustStockByHand(
+        {
+          location_id: location.id,
+          variant_id: openRow.variantId,
+          delta_qty: correction === 'plus' ? n : -n,
+          unit_cost: openRow.cost || null,
+          reason: correctReason.trim(),
+        },
+        staff
+      )
+      toast('success', `Corrected. ${formatNum(res.newQty)} ${openRow.unit} now on the shelf.`)
+      setOpenRow(null)
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not correct the stock.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** fix a name, size or price after it was saved */
+  async function saveEdit() {
+    if (!openRow || !staff) return
+    if (!editName.trim()) {
+      toast('warning', 'The name cannot be empty.')
+      return
+    }
+    setBusy(true)
+    try {
+      await updateProduct(
+        {
+          product_id: openRow.productId,
+          name: editName.trim(),
+          variants: [
+            {
+              id: openRow.variantId,
+              size_input: editSize.trim() || undefined,
+              retail_price: editRetail === '' ? null : Number(editRetail),
+              net_rate_reference: editCost === '' ? null : Number(editCost),
+            },
+          ],
+        },
+        staff
+      )
+      toast('success', 'Saved. Past bills keep their own copy — only new bills use this.')
+      setOpenRow(null)
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not save the change.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function addStock() {
     if (!openRow || !staff || !location) return
@@ -338,6 +413,13 @@ export function Inventory() {
                 setOpenRow(r)
                 setQty('')
                 setCost('')
+                setPanel('add')
+                setCorrectQty('')
+                setCorrectReason('')
+                setEditName(r.name)
+                setEditSize(r.size)
+                setEditRetail(String(r.retail || ''))
+                setEditCost(r.cost ? String(Math.round(r.cost * 100) / 100) : '')
               }}
             >
               <div className="min-w-0 flex-1">
@@ -394,31 +476,152 @@ export function Inventory() {
               </button>
             </div>
 
-            <label className="label">How many arrived</label>
-            <input
-              className="field text-[20px] font-bold text-center mb-3"
-              inputMode="decimal"
-              autoFocus
-              placeholder="0"
-              value={qty}
-              onChange={(e) => setQty(e.target.value.replace(/[^\d.]/g, ''))}
-            />
-
-            <label className="label">Cost per {openRow.unit} (optional)</label>
-            <div className="relative mb-4">
-              <Calculator size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
-              <input
-                className="field field-icon"
-                inputMode="decimal"
-                placeholder="Leave blank if you do not track cost"
-                value={cost}
-                onChange={(e) => setCost(e.target.value.replace(/[^\d.]/g, ''))}
-              />
+            {/* three jobs on one item */}
+            <div className="grid grid-cols-3 gap-1.5 mb-3">
+              {(
+                [
+                  ['add', 'More arrived'],
+                  ['correct', 'Correct count'],
+                  ['edit', 'Edit item'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => setPanel(key)}
+                  className={clsx(
+                    'rounded-lg px-2 py-2 text-[11.5px] font-semibold border',
+                    panel === key ? 'bg-accent text-[#14243a] border-accent' : 'bg-panel border-line text-muted'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            <button className="btn btn-primary w-full !min-h-[50px]" disabled={busy} onClick={() => void addStock()}>
-              {busy ? 'Saving…' : 'Add to stock'}
-            </button>
+            {panel === 'add' ? (
+              <>
+                <label className="label">How many arrived</label>
+                <input
+                  className="field text-[20px] font-bold text-center mb-3"
+                  inputMode="decimal"
+                  autoFocus
+                  placeholder="0"
+                  value={qty}
+                  onChange={(e) => setQty(e.target.value.replace(/[^\d.]/g, ''))}
+                />
+
+                <label className="label">Cost per {openRow.unit} (optional)</label>
+                <div className="relative mb-4">
+                  <Calculator size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+                  <input
+                    className="field field-icon"
+                    inputMode="decimal"
+                    placeholder="Leave blank if you do not track cost"
+                    value={cost}
+                    onChange={(e) => setCost(e.target.value.replace(/[^\d.]/g, ''))}
+                  />
+                </div>
+
+                <button className="btn btn-primary w-full !min-h-[50px]" disabled={busy} onClick={() => void addStock()}>
+                  {busy ? 'Saving…' : 'Add to stock'}
+                </button>
+              </>
+            ) : null}
+
+            {panel === 'correct' ? (
+              <>
+                <div className="text-[11.5px] text-muted mb-2">
+                  Use this when the shelf does not match the app — pieces added by mistake, or more than you
+                  entered. It is not a sale and not a purchase.
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 mb-2">
+                  <button
+                    onClick={() => setCorrection('plus')}
+                    className={clsx(
+                      'rounded-lg px-2 py-2 text-[12px] font-semibold border',
+                      correction === 'plus' ? 'bg-success/20 text-success border-success/50' : 'bg-panel border-line text-muted'
+                    )}
+                  >
+                    Add pieces
+                  </button>
+                  <button
+                    onClick={() => setCorrection('minus')}
+                    className={clsx(
+                      'rounded-lg px-2 py-2 text-[12px] font-semibold border',
+                      correction === 'minus' ? 'bg-danger/20 text-danger border-danger/50' : 'bg-panel border-line text-muted'
+                    )}
+                  >
+                    Remove pieces
+                  </button>
+                </div>
+                <label className="label">How many</label>
+                <input
+                  className="field text-[20px] font-bold text-center mb-3"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={correctQty}
+                  onChange={(e) => setCorrectQty(e.target.value.replace(/[^\d.]/g, ''))}
+                />
+                <label className="label">Why</label>
+                <input
+                  className="field mb-4"
+                  placeholder="For example: entered twice by mistake"
+                  value={correctReason}
+                  onChange={(e) => setCorrectReason(e.target.value)}
+                />
+                <button
+                  className="btn btn-primary w-full !min-h-[50px]"
+                  disabled={busy}
+                  onClick={() => void correctStock()}
+                >
+                  {busy
+                    ? 'Saving…'
+                    : correction === 'plus'
+                      ? 'Add these pieces to the shelf'
+                      : 'Take these pieces off the shelf'}
+                </button>
+              </>
+            ) : null}
+
+            {panel === 'edit' ? (
+              <>
+                <div className="text-[11.5px] text-muted mb-2">
+                  Fix a mistake in the name, size or price. Past bills keep their own copy — only new bills change.
+                </div>
+                <label className="label">Product name</label>
+                <input className="field mb-2" value={editName} onChange={(e) => setEditName(e.target.value)} />
+                <label className="label">Size</label>
+                <input
+                  className="field mb-2"
+                  placeholder="For example 5x7"
+                  value={editSize}
+                  onChange={(e) => setEditSize(e.target.value)}
+                />
+                <div className="grid grid-cols-2 gap-2 mb-4">
+                  <div>
+                    <label className="label">Sells at</label>
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      value={editRetail}
+                      onChange={(e) => setEditRetail(e.target.value.replace(/[^\d.]/g, ''))}
+                    />
+                  </div>
+                  <div>
+                    <label className="label">Cost</label>
+                    <input
+                      className="field"
+                      inputMode="decimal"
+                      value={editCost}
+                      onChange={(e) => setEditCost(e.target.value.replace(/[^\d.]/g, ''))}
+                    />
+                  </div>
+                </div>
+                <button className="btn btn-primary w-full !min-h-[50px]" disabled={busy} onClick={() => void saveEdit()}>
+                  {busy ? 'Saving…' : 'Save changes'}
+                </button>
+              </>
+            ) : null}
           </div>
         </div>
       ) : null}

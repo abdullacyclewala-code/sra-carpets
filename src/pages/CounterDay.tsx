@@ -3,7 +3,15 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Store, IndianRupee, Check, ArrowLeft } from 'lucide-react'
 import { db, SYSTEM_IDS } from '../db/dexie'
 import { useAppStore } from '../store/appStore'
-import { recordCounterDay, counterStock, counterMarkup, type CounterDayResult } from '../services/counterDay'
+import {
+  recordCounterDay,
+  counterStock,
+  counterMarkup,
+  counterProfitRule,
+  profitByPercent,
+  type CounterDayResult,
+  type CounterProfitRule,
+} from '../services/counterDay'
 import { allCounterAccounts, type CounterAccount } from '../services/counterAccount'
 import { formatNum } from '../lib/sizeAndUnits'
 import type { Location } from '../types/domain'
@@ -40,6 +48,10 @@ export function CounterDay() {
   const [sold, setSold] = useState('')
   const [hisProfit, setHisProfit] = useState('')
   const [markupPct, setMarkupPct] = useState('20')
+  const [rule, setRule] = useState<CounterProfitRule | null>(null)
+  /** the employee may override the shop rule for today only */
+  const [mode, setMode] = useState<'manual' | 'percent'>('manual')
+  const [percentInput, setPercentInput] = useState('40')
   const [cashPaid, setCashPaid] = useState('')
   const [upiPaid, setUpiPaid] = useState('')
   const [expenseLines, setExpenseLines] = useState<Array<{ category_id: string; amount: string }>>([])
@@ -54,7 +66,9 @@ export function CounterDay() {
   )
 
   const soldN = Number(sold) || 0
-  const profitN = Number(hisProfit) || 0
+  const percentN = Math.min(Math.max(Number(percentInput) || 0, 0), 100)
+  // in percent mode the app works out what he keeps; in manual mode he says it
+  const profitN = mode === 'percent' ? profitByPercent(soldN, percentN / 100) : Number(hisProfit) || 0
   const payment = useMemo(() => Math.max(0, soldN - profitN), [soldN, profitN])
   const cashN = Number(cashPaid) || 0
   const upiN = Number(upiPaid) || 0
@@ -77,6 +91,12 @@ export function CounterDay() {
     setExpenseLines([])
     const m = await counterMarkup(counter.id)
     setMarkupPct(String(Math.round(m * 100)))
+
+    // whichever rule applies to this employee, in force now
+    const r = await counterProfitRule(counter.id)
+    setRule(r)
+    setMode(r.mode)
+    setPercentInput(String(Math.round((r.percent || 0.4) * 100)))
   }
 
   async function submit() {
@@ -168,7 +188,9 @@ export function CounterDay() {
         <div className="card p-4">
           <div className="text-[15px] font-bold text-ink">{active.name} — today</div>
           <div className="text-[12px] text-muted mt-0.5">
-            Two numbers. No product names, no quantities.
+            {mode === 'percent'
+              ? 'He gives the sale. The app takes his share and pays the rest to the shop.'
+              : 'Two numbers. No product names, no quantities.'}
           </div>
 
           <div className="mt-4 space-y-3">
@@ -182,16 +204,73 @@ export function CounterDay() {
                 onChange={(e) => setSold(e.target.value.replace(/[^\d.]/g, ''))}
               />
             </div>
-            <div>
-              <label className="label">His profit — what he keeps</label>
-              <input
-                className="field text-[18px] font-semibold text-center"
-                inputMode="decimal"
-                placeholder="0"
-                value={hisProfit}
-                onChange={(e) => setHisProfit(e.target.value.replace(/[^\d.]/g, ''))}
-              />
+            <div className="rounded-xl border border-line p-2">
+              <div className="text-[11px] text-muted mb-1.5">How is his profit worked out?</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setMode('manual')}
+                  className={
+                    'rounded-lg px-2 py-2 text-[12px] font-semibold border ' +
+                    (mode === 'manual'
+                      ? 'bg-accent text-[#14243a] border-accent'
+                      : 'bg-panel border-line text-muted')
+                  }
+                >
+                  He writes it
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('percent')}
+                  className={
+                    'rounded-lg px-2 py-2 text-[12px] font-semibold border ' +
+                    (mode === 'percent'
+                      ? 'bg-accent text-[#14243a] border-accent'
+                      : 'bg-panel border-line text-muted')
+                  }
+                >
+                  Share of the sale
+                </button>
+              </div>
+              {rule?.source === 'employee' && rule.mode !== mode ? (
+                <div className="text-[10.5px] text-warning mt-1.5">
+                  {rule.employeeName ?? 'This employee'} is set to &quot;
+                  {rule.mode === 'percent' ? 'share of the sale' : 'he writes it'}&quot;. You are changing it for today only.
+                </div>
+              ) : null}
             </div>
+
+            {mode === 'percent' ? (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="label">His share %</label>
+                  <input
+                    className="field text-[18px] font-semibold text-center"
+                    inputMode="decimal"
+                    placeholder="40"
+                    value={percentInput}
+                    onChange={(e) => setPercentInput(e.target.value.replace(/[^\d.]/g, ''))}
+                  />
+                </div>
+                <div>
+                  <label className="label">So his profit is</label>
+                  <div className="field text-[18px] font-bold text-center text-accent" aria-live="polite">
+                    {rupee(profitN)}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <label className="label">His profit — what he keeps</label>
+                <input
+                  className="field text-[18px] font-semibold text-center"
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={hisProfit}
+                  onChange={(e) => setHisProfit(e.target.value.replace(/[^\d.]/g, ''))}
+                />
+              </div>
+            )}
           </div>
 
           <div className="mt-4 rounded-xl bg-black/20 px-3 py-2.5">

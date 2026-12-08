@@ -93,6 +93,75 @@ export interface CounterDayResult {
 
 const TINY = 0.0005
 
+/**
+ * The rule for one counter: does the employee write his own profit, or does the
+ * app take a share of what he sold?
+ *
+ * Precedence, most specific first:
+ *   1. this employee's own setting (Staff & approvals)
+ *   2. the shop-wide default (Settings)
+ *   3. manual, with no percentage
+ *
+ * Nothing is cached: the Counter day screen asks every time it opens, so a change
+ * the owner makes to a rate is in force on the next settlement.
+ */
+export interface CounterProfitRule {
+  mode: 'manual' | 'percent'
+  /** 0.4 for 40% */
+  percent: number
+  /** where the rule came from, so the screen can say so plainly */
+  source: 'employee' | 'shop' | 'default'
+  employeeName?: string
+}
+
+export async function counterProfitRule(
+  locationId: string,
+  targetDb: SraCarpetsDatabase = db
+): Promise<CounterProfitRule> {
+  const settings = await getBusinessSettings(targetDb)
+  const shopMode = settings.counter_profit_mode ?? 'manual'
+  const shopPercent =
+    settings.counter_profit_percent === undefined || settings.counter_profit_percent === null
+      ? 0
+      : settings.counter_profit_percent / 100
+
+  // who works at this counter — the most recently assigned one wins
+  const assignments = await targetDb.staff_counter_assignments
+    .where('location_id')
+    .equals(locationId)
+    .toArray()
+  const staffIds = new Set(assignments.map((a) => a.staff_id))
+
+  for (const staffId of staffIds) {
+    const limit = await targetDb.staff_limits.where('staff_id').equals(staffId).first()
+    if (limit?.counter_profit_mode) {
+      const member = await targetDb.staff_members.get(staffId)
+      return {
+        mode: limit.counter_profit_mode,
+        percent:
+          limit.counter_profit_percent === null || limit.counter_profit_percent === undefined
+            ? shopPercent
+            : limit.counter_profit_percent / 100,
+        source: 'employee',
+        employeeName: member?.full_name,
+      }
+    }
+  }
+
+  return {
+    mode: shopMode,
+    percent: shopPercent,
+    source: settings.counter_profit_mode ? 'shop' : 'default',
+  }
+}
+
+/** What the counter keeps when the percentage rule applies. */
+export function profitByPercent(soldAmount: number, percent: number): number {
+  const sold = money(soldAmount ?? 0)
+  const pct = Math.min(Math.max(percent ?? 0, 0), 1)
+  return money(sold * pct)
+}
+
 /** Read the markup from the counter (falls back to what the operator typed). */
 export async function counterMarkup(locationId: string, targetDb: SraCarpetsDatabase = db): Promise<number> {
   const loc = await targetDb.locations.get(locationId)

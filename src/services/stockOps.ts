@@ -1067,3 +1067,137 @@ export async function reconcileRolls(
 export function variantDisplayUnit(variant: ProductVariant): string {
   return variant.base_unit === 'sqft' ? 'sq ft' : variant.base_unit
 }
+
+/**
+ * Correct a counting mistake: add pieces you forgot, or take away pieces you
+ * entered twice.
+ *
+ * This is not a sale and not a purchase. It adjusts the shelf and leaves a
+ * written reason, so the stock history explains itself later. The goods keep
+ * their cost, so profit on a future sale is unaffected.
+ */
+export async function adjustStockByHand(
+  input: {
+    location_id: string
+    variant_id: string
+    delta_qty: number
+    unit_cost?: number | null
+    reason: string
+  },
+  actor: StaffMember,
+  targetDb: SraCarpetsDatabase = db
+): Promise<{ newQty: number }> {
+  if (actor.role !== 'owner' && actor.role !== 'manager') {
+    throw new BusinessRuleError('Only the owner can correct stock by hand.', 'PERMISSION')
+  }
+  if (!input.delta_qty || !Number.isFinite(input.delta_qty)) {
+    throw new BusinessRuleError('Enter how many to add or remove.')
+  }
+  if (!input.reason.trim()) throw new BusinessRuleError('Say why the stock is being corrected.')
+
+  return targetDb.transaction('rw', targetDb.tables, async () => {
+    const variant = await targetDb.product_variants.get(input.variant_id)
+    if (!variant) throw new BusinessRuleError('Product not found.', 'NOT_FOUND')
+
+    const holder = await resolveHolder(input.location_id, targetDb)
+    const balance = await targetDb.stock_balances
+      .where('[variant_id+holder_key]')
+      .equals([input.variant_id, holder.holderKey])
+      .first()
+    const current = balance?.sellable_qty ?? 0
+
+    const delta = toQty(Math.abs(input.delta_qty))
+    const adding = input.delta_qty > 0
+
+    if (!adding && current - delta < 0) {
+      throw new BusinessRuleError(
+        `Only ${current} ${variant.default_sale_unit} on this shelf — cannot remove ${delta}.`
+      )
+    }
+
+    const device = await getDeviceCode(targetDb)
+    const referenceId = uuid()
+    const unitCost = input.unit_cost ?? variant.net_rate_reference ?? null
+
+    if (adding) {
+      // a real lot, so a later sale knows what these pieces cost
+      await createStockLot(
+        {
+          variantId: input.variant_id,
+          holderKey: holder.holderKey,
+          holderType: holder.holderType,
+          locationId: holder.locationId,
+          stockPoolId: holder.stockPoolId,
+          sourceType: 'adjustment',
+          sourceId: referenceId,
+          qty: delta,
+          unitCost,
+          isProvisional: unitCost === null,
+        },
+        targetDb
+      )
+    } else {
+      // take the pieces back off the oldest lots first, the same order a sale uses
+      let toRemove = delta
+      const lots = await targetDb.stock_lots
+        .where('holder_key')
+        .equals(holder.holderKey)
+        .filter((l) => l.variant_id === input.variant_id && (l.remaining_qty ?? 0) > 0)
+        .toArray()
+      lots.sort((a, b) => String(a.received_at).localeCompare(String(b.received_at)))
+      for (const lot of lots) {
+        if (toRemove <= 0) break
+        const take = Math.min(lot.remaining_qty, toRemove)
+        await targetDb.stock_lots.put({ ...lot, remaining_qty: toQty(lot.remaining_qty - take) })
+        toRemove = toQty(toRemove - take)
+      }
+    }
+
+    await appendMovement(
+      {
+        variantId: input.variant_id,
+        holderKey: holder.holderKey,
+        holderType: holder.holderType,
+        locationId: holder.locationId,
+        stockPoolId: holder.stockPoolId,
+        movementType: 'manual_correction' as const,
+        stockBucket: 'sellable',
+        qtyDelta: adding ? delta : -delta,
+        baseUnit: variant.base_unit,
+        referenceType: 'manual_correction',
+        referenceId,
+        reason: input.reason.trim(),
+        deviceId: device,
+        createdBy: actor.id,
+      },
+      targetDb
+    )
+
+    await applyBalanceDelta(
+      { ...holder, variantId: input.variant_id, sellableDelta: adding ? delta : -delta },
+      targetDb
+    )
+
+    await writeAudit(
+      {
+        action: 'stock.corrected_by_hand',
+        entityType: 'product_variant',
+        entityId: input.variant_id,
+        locationId: input.location_id,
+        actor,
+        newValues: { delta: adding ? delta : -delta, reason: input.reason.trim() },
+      },
+      targetDb
+    )
+    await enqueueOutbox(
+      {
+        actionType: 'post_stock_adjustment',
+        idempotencyKey: `manual:${referenceId}`,
+        payload: { variant_id: input.variant_id, qty: adding ? delta : -delta, location_id: input.location_id },
+      },
+      targetDb
+    )
+
+    return { newQty: toQty(current + (adding ? delta : -delta)) }
+  })
+}

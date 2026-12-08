@@ -274,6 +274,51 @@ function RulesView() {
         <input type="checkbox" className="mt-0.5" checked={settings.allow_unknown_supplier} onChange={(e) => setDraft({ ...settings, allow_unknown_supplier: e.target.checked })} />
         Allow “unknown supplier” placeholders for stock that arrived before the bill
       </label>
+      <div className="border-t border-line pt-3 mt-1">
+        <div className="text-[12.5px] font-bold text-ink mb-1">Counter profit — the shop default</div>
+        <p className="text-[11.5px] text-muted mb-2">
+          How a counter&apos;s daily profit is worked out when the employee has no rule of his own. You can give any
+          one employee a different rule in Staff &amp; approvals — that always wins over this.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="label">How it is worked out</label>
+            <select
+              className="field"
+              value={settings.counter_profit_mode ?? 'manual'}
+              onChange={(e) =>
+                setDraft({ ...settings, counter_profit_mode: e.target.value as 'manual' | 'percent' })
+              }
+            >
+              <option value="manual">The employee writes it</option>
+              <option value="percent">A share of what he sold</option>
+            </select>
+          </div>
+          <div>
+            <label className="label">His share %</label>
+            <input
+              className="field"
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              disabled={(settings.counter_profit_mode ?? 'manual') !== 'percent'}
+              value={settings.counter_profit_percent ?? 40}
+              onChange={(e) =>
+                setDraft({ ...settings, counter_profit_percent: Number(e.target.value) || 0 })
+              }
+            />
+          </div>
+        </div>
+        {(settings.counter_profit_mode ?? 'manual') === 'percent' ? (
+          <div className="text-[11.5px] text-muted mt-1.5">
+            Sold ₹{Math.round(10000).toLocaleString('en-IN')} today with {settings.counter_profit_percent ?? 40}% → the counter keeps ₹
+            {Math.round((10000 * (settings.counter_profit_percent ?? 40)) / 100).toLocaleString('en-IN')} and pays the shop ₹
+            {Math.round(10000 - (10000 * (settings.counter_profit_percent ?? 40)) / 100).toLocaleString('en-IN')}.
+          </div>
+        ) : null}
+      </div>
+
       <div className="panel px-3 py-2 text-[12px] text-muted">
         Costing: <strong className="text-ink">FIFO lots</strong>. Net rate is a reference only; the real cost comes from purchase lots
         and freight allocation. Provisional purchase costs are flagged until verified, then COGS and profit are recalculated with an

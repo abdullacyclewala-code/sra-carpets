@@ -5,6 +5,7 @@ import { writeAudit, enqueueOutbox } from './audit'
 import Decimal from 'decimal.js'
 import { BusinessRuleError } from '../lib/errors'
 import type {
+  ProductShape,
   Category,
   Product,
   ProductPriceHistory,
@@ -693,7 +694,15 @@ export async function createStaff(
 
 export async function updateStaffLimits(
   staffId: string,
-  limits: { max_discount_percent: number; max_price_floor_percent: number; allow_credit_sale: boolean; allow_return_approval?: boolean },
+  limits: {
+    max_discount_percent: number
+    max_price_floor_percent: number
+    allow_credit_sale: boolean
+    allow_return_approval?: boolean
+    /** this employee's own counter-profit rule; null means "use the shop default" */
+    counter_profit_mode?: 'manual' | 'percent' | null
+    counter_profit_percent?: number | null
+  },
   actor: StaffMember,
   targetDb: SraCarpetsDatabase = db
 ): Promise<void> {
@@ -708,6 +717,14 @@ export async function updateStaffLimits(
     max_price_floor_percent: Math.max(0, limits.max_price_floor_percent),
     allow_credit_sale: limits.allow_credit_sale,
     allow_return_approval: limits.allow_return_approval ?? existing?.allow_return_approval ?? false,
+    counter_profit_mode:
+      limits.counter_profit_mode === undefined
+        ? existing?.counter_profit_mode ?? null
+        : limits.counter_profit_mode,
+    counter_profit_percent:
+      limits.counter_profit_percent === undefined
+        ? existing?.counter_profit_percent ?? null
+        : limits.counter_profit_percent,
     updated_by: actor.id,
     updated_at: now,
   }
@@ -824,4 +841,145 @@ export function makeVariantLabel(variant: ProductVariant, product?: Product): st
 
 export function today(): string {
   return todayISODate()
+}
+
+/**
+ * Correct a product or one of its sizes after it was saved.
+ *
+ * Renaming is a correction, not a new product: past bills keep their own
+ * snapshots of the name, size and price, so nothing historical moves. Only
+ * future bills see the corrected details. The price change goes through
+ * changeVariantPrice so it lands in the dated price history like every other.
+ */
+export async function updateProduct(
+  input: {
+    product_id: string
+    name?: string
+    category_id?: string
+    is_active?: boolean
+    variants?: Array<{
+      id: string
+      size_input?: string
+      shape?: ProductShape
+      manual_area_sqft?: number | null
+      retail_price?: number | null
+      retail_rate_per_sqft?: number | null
+      wholesale_price?: number | null
+      net_rate_reference?: number | null
+      reorder_threshold?: number
+    }>
+  },
+  actor: StaffMember,
+  targetDb: SraCarpetsDatabase = db
+): Promise<{ product: Product; variants: ProductVariant[] }> {
+  if (actor.role !== 'owner' && actor.role !== 'manager') {
+    throw new BusinessRuleError('Only the owner can edit products.', 'PERMISSION')
+  }
+
+  return targetDb.transaction('rw', targetDb.tables, async () => {
+    const product = await targetDb.products.get(input.product_id)
+    if (!product) throw new BusinessRuleError('That product no longer exists.', 'NOT_FOUND')
+
+    const now = nowISO()
+    const before = { name: product.name, category_id: product.category_id }
+
+    const nextName = input.name?.trim()
+    if (nextName !== undefined && !nextName) throw new BusinessRuleError('The name cannot be empty.')
+
+    if (input.category_id && input.category_id !== product.category_id) {
+      const category = await targetDb.categories.get(input.category_id)
+      if (!category) throw new BusinessRuleError('Choose a valid category.', 'NOT_FOUND')
+    }
+
+    const updatedProduct: Product = {
+      ...product,
+      name: nextName || product.name,
+      category_id: input.category_id ?? product.category_id,
+      is_active: input.is_active ?? product.is_active,
+      updated_at: now,
+    }
+    await targetDb.products.put(updatedProduct)
+
+    const updatedVariants: ProductVariant[] = []
+    for (const change of input.variants ?? []) {
+      const variant = await targetDb.product_variants.get(change.id)
+      if (!variant) throw new BusinessRuleError('That size no longer exists.', 'NOT_FOUND')
+
+      const next: ProductVariant = { ...variant, updated_at: now }
+
+      // size correction: re-parse so area, width and the printed display agree
+      if (change.size_input !== undefined && change.size_input.trim() !== '') {
+        const shape = change.shape ?? variant.shape
+        const parsed = parseSizeExpression(change.size_input, shape, 'ft', change.manual_area_sqft)
+        if (!parsed.valid) throw new BusinessRuleError(parsed.error ?? 'Invalid size entry.')
+        next.shape = shape
+        next.width_ft = parsed.widthFt ?? null
+        next.length_ft = parsed.lengthFt ?? null
+        next.diameter_ft = parsed.diameterFt ?? null
+        next.area_sqft = parsed.areaSqft ?? null
+        next.size_display = parsed.display ?? next.size_display
+      }
+
+      // price corrections go through the dated history, never straight onto the row
+      if (change.retail_price !== undefined) {
+        const value = numberOrNull(change.retail_price)
+        if (value !== null && value !== variant.retail_price) {
+          const row = priceHistoryRow(variant.id, 'retail', variant.base_unit, variant.retail_price ?? null, value, actor, now, 'Price corrected')
+          await targetDb.product_prices.put(row)
+        }
+        next.retail_price = value
+      }
+      if (change.retail_rate_per_sqft !== undefined) {
+        next.retail_rate_per_sqft = numberOrNull(change.retail_rate_per_sqft)
+      }
+      if (change.wholesale_price !== undefined) {
+        const value = numberOrNull(change.wholesale_price)
+        if (value !== null && value !== variant.wholesale_price) {
+          const row = priceHistoryRow(variant.id, 'wholesale', variant.base_unit, variant.wholesale_price ?? null, value, actor, now, 'Price corrected')
+          await targetDb.product_prices.put(row)
+        }
+        next.wholesale_price = value
+      }
+      if (change.net_rate_reference !== undefined) {
+        // the paid price is what future profit is measured against
+        next.net_rate_reference = numberOrNull(change.net_rate_reference)
+      }
+      if (change.reorder_threshold !== undefined) {
+        next.reorder_threshold = change.reorder_threshold
+      }
+
+      await targetDb.product_variants.put(next)
+      updatedVariants.push(next)
+    }
+
+    const allVariants = await targetDb.product_variants.where('product_id').equals(product.id).toArray()
+
+    await writeAudit(
+      {
+        action: 'product.updated',
+        entityType: 'product',
+        entityId: product.id,
+        actor,
+        oldValues: before,
+        newValues: {
+          name: updatedProduct.name,
+          category_id: updatedProduct.category_id,
+          sizesTouched: updatedVariants.length,
+        },
+      },
+      targetDb
+    )
+    // A correction is its own event. The payload carries the whole current row,
+    // so the server upserts the newest state under a key that has not been used.
+    await enqueueOutbox(
+      {
+        actionType: 'upsert_product',
+        idempotencyKey: `product-edit:${product.id}:${uuid()}`,
+        payload: { product: updatedProduct, variants: allVariants },
+      },
+      targetDb
+    )
+
+    return { product: updatedProduct, variants: allVariants }
+  })
 }

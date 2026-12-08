@@ -38,6 +38,9 @@ export interface StaffLimit {
   max_price_floor_percent: number // max % below suggested retail allowed without approval
   allow_credit_sale: boolean
   allow_return_approval: boolean
+  /** this person's own rule; when absent the shop default applies */
+  counter_profit_mode?: 'manual' | 'percent' | null
+  counter_profit_percent?: number | null
   updated_by?: string
   updated_at: string
 }
@@ -290,6 +293,7 @@ export interface StockMovement {
     | 'purchase_return'
     | 'damage_loss'
     | 'stock_count_adjustment'
+    | 'manual_correction'
     | 'reversal'
   stock_bucket: 'sellable' | 'damaged' | 'in_transit'
   qty_delta: number
@@ -805,6 +809,14 @@ export interface BusinessSettings {
   allow_owner_negative_override: boolean
   allow_unknown_supplier: boolean
   invoice_footer_note: string
+  /**
+   * How a counter's daily profit is worked out when nobody says otherwise.
+   *   'manual'  - the employee writes the profit himself
+   *   'percent' - he writes only what he sold and the app takes a share
+   */
+  counter_profit_mode?: 'manual' | 'percent'
+  /** the share that becomes the counter's profit, e.g. 40 means 40% of the sale */
+  counter_profit_percent?: number
 }
 
 export interface BackupLog {

@@ -288,6 +288,15 @@ function LimitsModal({ staffId, onClose }: { staffId: string; onClose: () => voi
   const [floor, setFloor] = useState(existing ? String(existing.max_price_floor_percent) : '0')
   const [credit, setCredit] = useState(existing?.allow_credit_sale ?? false)
   const [returnApprove, setReturnApprove] = useState(existing?.allow_return_approval ?? false)
+  // '' means "follow the shop default"
+  const [profitMode, setProfitMode] = useState<'follow' | 'manual' | 'percent'>(
+    existing?.counter_profit_mode ?? 'follow'
+  )
+  const [profitPercent, setProfitPercent] = useState(
+    existing?.counter_profit_percent === null || existing?.counter_profit_percent === undefined
+      ? '40'
+      : String(existing.counter_profit_percent)
+  )
   const [busy, setBusy] = useState(false)
 
   return (
@@ -308,6 +317,37 @@ function LimitsModal({ staffId, onClose }: { staffId: string; onClose: () => voi
         <label className="flex items-center gap-2 text-[12.5px]">
           <input type="checkbox" checked={returnApprove} onChange={(e) => setReturnApprove(e.target.checked)} /> Allow return approvals (optional)
         </label>
+
+        <div className="border-t border-line pt-2 mt-1">
+          <label className="label">His counter profit</label>
+          <select
+            className="field"
+            value={profitMode}
+            onChange={(e) => setProfitMode(e.target.value as 'follow' | 'manual' | 'percent')}
+          >
+            <option value="follow">Same as the shop default</option>
+            <option value="manual">He writes his own profit</option>
+            <option value="percent">A share of what he sold</option>
+          </select>
+          {profitMode === 'percent' ? (
+            <>
+              <label className="label mt-2">His share %</label>
+              <input
+                className="field"
+                type="number"
+                min={0}
+                max={100}
+                value={profitPercent}
+                onChange={(e) => setProfitPercent(e.target.value)}
+              />
+              <div className="text-[11px] text-muted mt-1">
+                Sold ₹10,000 → he keeps ₹
+                {Math.round((10000 * (Number(profitPercent) || 0)) / 100).toLocaleString('en-IN')} and pays the shop ₹
+                {Math.round(10000 - (10000 * (Number(profitPercent) || 0)) / 100).toLocaleString('en-IN')}.
+              </div>
+            </>
+          ) : null}
+        </div>
         <div className="flex justify-end gap-2 pt-1">
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
           <button
@@ -319,7 +359,14 @@ function LimitsModal({ staffId, onClose }: { staffId: string; onClose: () => voi
                 try {
                   await updateStaffLimits(
                     staffId,
-                    { max_discount_percent: Number(discount) || 0, max_price_floor_percent: Number(floor) || 0, allow_credit_sale: credit, allow_return_approval: returnApprove },
+                    {
+                      max_discount_percent: Number(discount) || 0,
+                      max_price_floor_percent: Number(floor) || 0,
+                      allow_credit_sale: credit,
+                      allow_return_approval: returnApprove,
+                      counter_profit_mode: profitMode === 'follow' ? null : profitMode,
+                      counter_profit_percent: profitMode === 'percent' ? Number(profitPercent) || 0 : null,
+                    },
                     owner
                   )
                   toast('success', 'Limits updated. Changes are written to the audit log.')
