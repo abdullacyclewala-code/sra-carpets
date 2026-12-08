@@ -23,6 +23,10 @@ export const supabase = buildSupabaseClient()
 export type PushOutcome = 'synced' | 'queued' | 'conflict' | 'failed'
 
 export interface SyncRunSummary {
+  /** the cloud refused the session, or there is none: nothing could be sent or received */
+  needsSignIn?: boolean
+  /** why the pull failed, if it did */
+  pullError?: string | null
   processed: number
   synced: number
   failed: number
@@ -71,7 +75,10 @@ export async function runSync(
 
   const { data: authData, error: authError } = await client.auth.getSession()
   if (authError || !authData.session) {
+    // Nothing can move until the phone is signed in to the cloud. Say so: a
+    // silent stop is how a shop ends up staring at yesterday's stock.
     summary.remaining = pending.length
+    summary.needsSignIn = true
     return summary
   }
 
@@ -129,8 +136,11 @@ export async function runSync(
     const pulled = await runPullDown(targetDb, client, { full })
     summary.pulled = pulled.rows
     summary.pulledTables = pulled.tables
-  } catch {
+    summary.needsSignIn = Boolean(pulled.needsSignIn)
+    summary.pullError = pulled.errors.length ? pulled.errors.join('; ') : null
+  } catch (err) {
     summary.pulled = 0
+    summary.pullError = err instanceof Error ? err.message : String(err)
   }
 
   await targetDb.app_meta.put({ key: 'last_sync_at', value: nowISO(), updated_at: nowISO() })

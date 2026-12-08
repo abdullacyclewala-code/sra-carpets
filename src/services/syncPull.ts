@@ -71,6 +71,8 @@ const PULL_ORDER = [
 ] as const
 
 export interface PullSummary {
+  /** the phone has no cloud session, so nothing could be downloaded */
+  needsSignIn?: boolean
   tables: number
   rows: number
   skipped: number
@@ -149,7 +151,10 @@ export async function runPullDown(
   if (!client || !isBrowserOnline()) return summary
 
   const { data: authData } = await client.auth.getSession()
-  if (!authData?.session) return summary
+  if (!authData?.session) {
+    summary.needsSignIn = true
+    return summary
+  }
 
   for (const table of PULL_ORDER) {
     try {

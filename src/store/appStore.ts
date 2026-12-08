@@ -18,6 +18,7 @@ interface AppState {
   limits: StaffLimit | null
   settings: BusinessSettings
   online: boolean
+  syncProblem: { kind: 'signin' | 'pull' | 'network'; message: string; at: number } | null
   simulatedOffline: boolean
   toasts: Toast[]
   sidebarOpen: boolean
@@ -32,6 +33,7 @@ interface AppState {
   setLocation: (location: Location | null) => void
   setSettings: (settings: BusinessSettings) => void
   setOnline: (online: boolean) => void
+  setSyncProblem: (p: { kind: 'signin' | 'pull' | 'network'; message: string; at: number } | null) => void
   setSimulatedOffline: (v: boolean) => void
   toast: (kind: Toast['kind'], message: string) => void
   dismissToast: (id: number) => void
@@ -48,6 +50,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   limits: null,
   settings: DEFAULT_SETTINGS,
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+  syncProblem: null,
   simulatedOffline: typeof localStorage !== 'undefined' ? readSimulatedOffline() : false,
   toasts: [],
   sidebarOpen: false,
@@ -69,6 +72,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   setSettings: (settings) => set({ settings }),
   setOnline: (online) => set({ online }),
+  setSyncProblem: (syncProblem) => set({ syncProblem }),
   setSimulatedOffline: (v) => {
     networkState.simulatedOffline = v
     persistSimulatedOffline(v)

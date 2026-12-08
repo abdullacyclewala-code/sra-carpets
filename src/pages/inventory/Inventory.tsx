@@ -6,6 +6,8 @@ import { clsx } from 'clsx'
 import { db } from '../../db/dexie'
 import { useAppStore } from '../../store/appStore'
 import { adjustStockByHand, postOpeningStock } from '../../services/stockOps'
+import { runSync } from '../../services/syncEngine'
+import { resetPullCheckpoints } from '../../services/syncPull'
 import { createProduct, updateProduct } from '../../services/catalog'
 import { formatNum, parseSizeExpression } from '../../lib/sizeAndUnits'
 import type { StockUnit } from '../../types/domain'
@@ -43,6 +45,7 @@ export function Inventory() {
   const toast = useAppStore((s) => s.toast)
 
   const [search, setSearch] = useState('')
+  const [fetching, setFetching] = useState(false)
   const [openRow, setOpenRow] = useState<Row | null>(null)
   const [qty, setQty] = useState('')
   const [cost, setCost] = useState('')
@@ -66,6 +69,33 @@ export function Inventory() {
   const [newWholesale, setNewWholesale] = useState('')
   const [newQty, setNewQty] = useState('')
   const [newCost, setNewCost] = useState('')
+
+  /**
+   * Fetch the whole shop again.
+   *
+   * The phone normally keeps itself in step, but when it has fallen behind
+   * there must be one plain button that fixes it and says what happened -
+   * rather than asking the shop to go digging through menus.
+   */
+  async function getLatest() {
+    setFetching(true)
+    try {
+      // forget the "last seen" marks: a full pull cannot skip anything
+      await resetPullCheckpoints()
+      const res = await runSync(db)
+      if (res.needsSignIn) {
+        toast('error', 'This phone is not signed in to the shop cloud. Use the amber bar at the top to sign in, then tap again.')
+      } else if (res.pullError) {
+        toast('error', `Could not reach the cloud: ${res.pullError}`)
+      } else {
+        toast('success', (res.pulled ?? 0) > 0 ? `Up to date — ${res.pulled} rows came down.` : 'Up to date. Nothing new on the cloud.')
+      }
+    } catch (err) {
+      toast('error', err instanceof Error ? err.message : 'Could not fetch.')
+    } finally {
+      setFetching(false)
+    }
+  }
 
   const categories = useLiveQuery(() => db.categories.filter((c) => c.is_active).toArray(), [], [])
 
@@ -395,7 +425,15 @@ export function Inventory() {
         </div>
       ) : null}
 
-      <div className="relative mb-3">
+      <div className="flex gap-2 mb-3">
+        <button
+          className="btn btn-secondary !min-h-0 !py-2 !px-3 text-[12.5px] shrink-0"
+          disabled={fetching}
+          onClick={() => void getLatest()}
+        >
+          {fetching ? 'Fetching…' : 'Get latest'}
+        </button>
+        <div className="relative flex-1">
         <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
         <input
           className="field field-icon"
@@ -409,6 +447,7 @@ export function Inventory() {
             <X size={16} />
           </button>
         ) : null}
+        </div>
       </div>
 
       {(rows ?? []).length === 0 ? (
@@ -420,6 +459,9 @@ export function Inventory() {
           </div>
           <button className="btn btn-primary mt-4" onClick={() => navigate('/inventory/bulk')}>
             <Layers size={16} /> Add many products
+          </button>
+          <button className="btn btn-secondary mt-2" disabled={fetching} onClick={() => void getLatest()}>
+            {fetching ? 'Fetching…' : 'Or pull the shop from the cloud'}
           </button>
         </div>
       ) : filtered.length === 0 ? (

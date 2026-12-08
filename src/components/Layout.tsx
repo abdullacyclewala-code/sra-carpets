@@ -344,7 +344,12 @@ function CloudBanner() {
     }
   }, [])
 
-  if (!supabase || signedIn === null || signedIn) return null
+  const problem = useAppStore((st) => st.syncProblem)
+  const needsSignIn = problem?.kind === 'signin'
+
+  if (!supabase) return null
+  if (signedIn === null) return null
+  if (signedIn && !needsSignIn) return null
 
   async function signIn() {
     if (!supabase) return

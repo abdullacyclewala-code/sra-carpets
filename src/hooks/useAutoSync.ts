@@ -21,6 +21,19 @@ import { useAppStore } from '../store/appStore'
 const DEBOUNCE_MS = 5000
 const TICK_MS = 60_000
 
+/**
+ * Why the last sync did nothing, in words the shop can act on.
+ *
+ * Exported through the store because an empty Stock screen has to be able to
+ * tell the difference between "nothing new" and "this phone is not connected
+ * to the shop any more".
+ */
+export interface SyncProblem {
+  kind: 'signin' | 'pull' | 'network'
+  message: string
+  at: number
+}
+
 export function useAutoSync() {
   const staff = useAppStore((s) => s.currentStaff)
   const toast = useAppStore((s) => s.toast)
@@ -46,6 +59,18 @@ export function useAutoSync() {
       const res = await runSync()
       const sent = res.synced ?? 0
       const got = res.pulled ?? 0
+
+      if (res.needsSignIn) {
+        useAppStore.getState().setSyncProblem({
+          kind: 'signin',
+          message: 'This phone is not signed in to the shop cloud, so nothing can come in or go out.',
+          at: Date.now(),
+        })
+      } else if (res.pullError) {
+        useAppStore.getState().setSyncProblem({ kind: 'pull', message: res.pullError, at: Date.now() })
+      } else {
+        useAppStore.getState().setSyncProblem(null)
+      }
       if (sent > 0 || got > 0) {
         // only speak up for a deliberate change; background pulls stay quiet
         if (reason === 'change' && sent > 0) {
