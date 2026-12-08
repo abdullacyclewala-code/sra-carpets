@@ -87,7 +87,7 @@ describe('master records the server can actually read', () => {
         full_name: 'Ramesh',
         role: 'employee',
         pin_code: '1234',
-        location_ids: [SYSTEM_IDS.LOCATION],
+        location_ids: [SYSTEM_IDS.MAIN_SHOP_LOC],
       },
       owner,
       db
@@ -129,5 +129,40 @@ describe('master records the server can actually read', () => {
         `${row.action_type} would be rejected: ${JSON.stringify(payload).slice(0, 120)}`
       ).toBe(true)
     }
+  })
+})
+
+describe('old stub payloads heal on the next sync', () => {
+  it('a queued location stub is rebuilt into a real row', async () => {
+    const { buildSyncPayload } = await import('../services/syncPayload')
+    const queued = await buildSyncPayload(
+      'upsert_location',
+      { location_id: SYSTEM_IDS.MAIN_SHOP_LOC, name: 'Main Shop' },
+      db
+    )
+    expect((queued as Payload).table).toBe('locations')
+    expect(((queued as Payload).row as Row).id).toBe(SYSTEM_IDS.MAIN_SHOP_LOC)
+  })
+
+  it('a queued staff stub is rebuilt into a real row', async () => {
+    const { buildSyncPayload } = await import('../services/syncPayload')
+    const queued = await buildSyncPayload(
+      'upsert_staff',
+      { staff_id: SYSTEM_IDS.OWNER_STAFF, name: 'Owner' },
+      db
+    )
+    expect((queued as Payload).table).toBe('staff_members')
+    expect(((queued as Payload).row as Row).id).toBe(SYSTEM_IDS.OWNER_STAFF)
+  })
+
+  it('a stub for a record this device does not have is left alone', async () => {
+    const { buildSyncPayload } = await import('../services/syncPayload')
+    const queued = await buildSyncPayload(
+      'upsert_location',
+      { name: 'Ghost Shop' },
+      db
+    )
+    // nothing to rebuild from: never invent an id
+    expect((queued as Payload).table).toBeUndefined()
   })
 })

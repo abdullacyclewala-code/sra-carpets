@@ -138,9 +138,52 @@ export async function buildSyncPayload(
       return summary ? { summary: clean(summary) } : payload
     }
 
+    case 'upsert_location': {
+      // Older builds queued a flattened stub ({ location_id, name }) that the
+      // server rejects as an unrecognised master record. Rebuild the real row
+      // from this device's copy so those items heal on the next sync instead of
+      // sitting in the outbox for ever.
+      if (typeof payload.table === 'string') return payload
+      const id = (payload.location_id ?? payload.id) as string | undefined
+      const row = id ? await targetDb.locations.get(id) : undefined
+      if (row) return { table: 'locations', row: clean(row) ?? {} }
+      const staffId = payload.staff_id as string | undefined
+      if (staffId) {
+        const staff = await targetDb.staff_members.get(staffId)
+        const patch: Row = { id: staffId }
+        if (payload.is_active !== undefined) patch.is_active = payload.is_active
+        if (payload.full_name !== undefined) patch.full_name = payload.full_name
+        if (staff && payload.is_active === undefined) {
+          patch.is_active = staff.is_active
+          patch.full_name = staff.full_name
+        }
+        return { table: 'staff_members', row: patch }
+      }
+      return payload
+    }
+
+    case 'upsert_staff': {
+      // Same healing rule as locations: send the row, never the stub.
+      if (typeof payload.table === 'string') return payload
+      const id = (payload.staff_id ?? payload.id) as string | undefined
+      if (!id) return payload
+      const staff = await targetDb.staff_members.get(id)
+      const patch: Row = { id }
+      if (staff) {
+        patch.full_name = staff.full_name
+        patch.role = staff.role
+        patch.is_active = staff.is_active
+        patch.phone = staff.phone ?? null
+      }
+      // an explicit flag in the original payload always wins
+      if (payload.is_active !== undefined) patch.is_active = payload.is_active
+      if (payload.full_name !== undefined) patch.full_name = payload.full_name
+      return { table: 'staff_members', row: patch }
+    }
+
     default:
-      // Master records (products, customers, suppliers, locations, staff,
-      // categories) already carry their rows from the catalog service.
+      // Master records (products, customers, suppliers, categories) already
+      // carry their rows from the catalog service.
       return payload
   }
 }
