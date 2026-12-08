@@ -143,12 +143,15 @@ export function parseSizeExpression(
   }
 
   // Standard W x L parsing: strip optional trailing "ft" / "feet"
+  // "4 × 6 ft" is how the app prints a size, so it must also be able to read it
+  // back. A stray trailing unit or spacing must never reject or rewrite a size.
   const withoutUnitSuffix = trimmed.replace(/\s*(ft|feet|m|mtr|in|inch)\s*$/i, '').trim()
+  const normalised = withoutUnitSuffix.replace(/\s*([*xX×/])\s*/g, '$1')
 
   // Width × length. '/' is included because it is how sizes are written by
   // hand and read off a supplier's list — "3/5" means 3 ft by 5 ft here, never
   // a fraction, which is how the trade writes it.
-  const match = withoutUnitSuffix.match(/^([+-]?\d*(?:\.\d+)?)\s*([*xX×/])\s*([+-]?\d*(?:\.\d+)?)$/)
+  const match = normalised.match(/^([+-]?\d*(?:\.\d+)?)([*xX×/])([+-]?\d*(?:\.\d+)?)$/)
   if (!match) {
     return {
       valid: false,

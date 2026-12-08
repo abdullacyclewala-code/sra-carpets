@@ -907,17 +907,29 @@ export async function updateProduct(
 
       const next: ProductVariant = { ...variant, updated_at: now }
 
-      // size correction: re-parse so area, width and the printed display agree
+      // Size correction: re-parse only when the numbers really changed. Saving a
+      // bill price must never quietly rewrite how a size is printed, and a name
+      // or price edit leaves the size exactly as the shop wrote it.
       if (change.size_input !== undefined && change.size_input.trim() !== '') {
         const shape = change.shape ?? variant.shape
         const parsed = parseSizeExpression(change.size_input, shape, 'ft', change.manual_area_sqft)
         if (!parsed.valid) throw new BusinessRuleError(parsed.error ?? 'Invalid size entry.')
-        next.shape = shape
-        next.width_ft = parsed.widthFt ?? null
-        next.length_ft = parsed.lengthFt ?? null
-        next.diameter_ft = parsed.diameterFt ?? null
-        next.area_sqft = parsed.areaSqft ?? null
-        next.size_display = parsed.display ?? next.size_display
+
+        const sameArea =
+          (parsed.areaSqft ?? null) === (variant.area_sqft ?? null) &&
+          (parsed.widthFt ?? null) === (variant.width_ft ?? null) &&
+          (parsed.lengthFt ?? null) === (variant.length_ft ?? null) &&
+          (parsed.diameterFt ?? null) === (variant.diameter_ft ?? null)
+
+        if (!sameArea) {
+          next.shape = shape
+          next.width_ft = parsed.widthFt ?? null
+          next.length_ft = parsed.lengthFt ?? null
+          next.diameter_ft = parsed.diameterFt ?? null
+          next.area_sqft = parsed.areaSqft ?? null
+        }
+        // keep the shop's own wording unless the display is empty
+        if (!variant.size_display) next.size_display = parsed.display ?? null
       }
 
       // price corrections go through the dated history, never straight onto the row
@@ -941,8 +953,38 @@ export async function updateProduct(
         next.wholesale_price = value
       }
       if (change.net_rate_reference !== undefined) {
-        // the paid price is what future profit is measured against
-        next.net_rate_reference = numberOrNull(change.net_rate_reference)
+        // The paid price is what future profit is measured against — and the
+        // goods on the shelf carry that price in their lot, which is what the
+        // Stock screen actually reads. Correct both, or the change is invisible.
+        const newCost = numberOrNull(change.net_rate_reference)
+        if (newCost !== null && newCost !== variant.net_rate_reference) {
+          const rows = priceHistoryRow(
+            variant.id,
+            'net_rate',
+            variant.base_unit,
+            variant.net_rate_reference ?? null,
+            newCost,
+            actor,
+            now,
+            'Cost corrected'
+          )
+          await targetDb.product_prices.put(rows)
+
+          // opening and hand-adjusted lots are simple: one price, no freight to
+          // re-allocate. Purchase lots keep their own landed cost.
+          const lots = await targetDb.stock_lots.where('variant_id').equals(variant.id).toArray()
+          for (const lot of lots) {
+            if (lot.source_type !== 'opening' && lot.source_type !== 'adjustment') continue
+            if ((lot.remaining_qty ?? 0) <= 0) continue
+            const freight = lot.freight_allocated_per_unit ?? 0
+            await targetDb.stock_lots.put({
+              ...lot,
+              unit_cost: newCost,
+              landed_unit_cost: newCost + freight,
+            })
+          }
+        }
+        next.net_rate_reference = newCost
       }
       if (change.reorder_threshold !== undefined) {
         next.reorder_threshold = change.reorder_threshold

@@ -102,6 +102,36 @@ describe('editing a product after it exists', () => {
     expect(retail[0].new_price).toBe(1320)
   })
 
+  it('a cost correction reaches the lots the Stock screen reads', async () => {
+    const { product, variant } = await makeProduct(8)
+    const before = await db.stock_lots.where('variant_id').equals(variant.id).toArray()
+    expect(before[0].unit_cost).toBe(1125)
+
+    await updateProduct(
+      { product_id: product.id, variants: [{ id: variant.id, net_rate_reference: 1824 }] },
+      owner(),
+      db
+    )
+
+    const lots = await db.stock_lots.where('variant_id').equals(variant.id).toArray()
+    expect(lots[0].unit_cost).toBe(1824)
+    expect(lots[0].landed_unit_cost).toBe(1824)
+  })
+
+  it('editing a price leaves the printed size alone', async () => {
+    const { product, variant } = await makeProduct()
+    const original = (await db.product_variants.get(variant.id))!.size_display
+    await updateProduct(
+      { product_id: product.id, variants: [{ id: variant.id, size_input: '4 × 6 ft', retail_price: 1500 }] },
+      owner(),
+      db
+    )
+    const after = await db.product_variants.get(variant.id)
+    // same dimensions, so the shop's own wording survives
+    expect(after?.size_display).toBe(original)
+    expect(after?.retail_price).toBe(1500)
+  })
+
   it('refuses an empty name or a nonsense size', async () => {
     const { product, variant } = await makeProduct()
     await expect(updateProduct({ product_id: product.id, name: '   ' }, owner(), db)).rejects.toThrow()
