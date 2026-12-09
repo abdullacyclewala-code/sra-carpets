@@ -828,3 +828,57 @@ export interface BackupLog {
   created_by?: string
   created_at: string
 }
+
+
+/**
+ * One day's money from a counter.
+ *
+ * The counter is a till of the main shop, not a separate business: it hands
+ * over cash, the shop keeps a percentage of it as profit, and the rest is the
+ * cost of the goods that moved. Nothing else is recorded.
+ */
+export interface CounterDay {
+  id: string
+  location_id: string
+  /** the day these figures belong to, YYYY-MM-DD */
+  day: string
+  /** the money the counter handed over */
+  received: number
+  /** the shop's cut, as a fraction (0.15 = 15%) */
+  profit_pct: number
+  /** received x profit_pct */
+  profit: number
+  /** received - profit: what the goods truly cost the shop */
+  actual_cost: number
+  cash: number
+  upi: number
+  bank: number
+  /** selling inventory that came off the counter's shelf */
+  selling_reduced: number
+  /** actual inventory that came off */
+  actual_reduced: number
+  notes?: string
+  created_by?: string
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * A stock value placed on a counter without naming pieces — "the counter is
+ * holding ₹1.2 lakh of goods". Stored so the shelf can be valued even when no
+ * transfer ever carried the goods.
+ */
+export interface CounterOpeningValue {
+  id: string
+  location_id: string
+  day: string
+  /** the shelf's worth at the selling price */
+  selling_value: number
+  /** the shop's true cost of the same goods */
+  actual_value: number
+  /** selling - actual, recognised as the shop's margin */
+  margin: number
+  notes?: string
+  created_by?: string
+  created_at: string
+}

@@ -89,6 +89,17 @@ async function counterDaySales(
   range: Range,
   targetDb: SraCarpetsDatabase
 ): Promise<{ sales: number; profit: number; count: number }> {
+  // A counter day is a sale of the main shop. The simplified counter records it
+  // as a `counter_days` row — the money received is the sale and the percentage
+  // picked for the day is the profit — so it is counted from there directly.
+  const days = (await targetDb.counter_days.toArray()).filter((d) => inRange(d.day, range))
+  if (days.length) {
+    const sales = money(days.reduce((n, d) => n + d.received, 0))
+    const profit = money(days.reduce((n, d) => n + d.profit, 0))
+    return { sales, profit, count: days.length }
+  }
+
+  // Older books: the day was written as a journal entry instead.
   const entries = (await targetDb.journal_entries.toArray()).filter(
     (e) => e.reference_type === 'counter_day' && inRange(e.entry_date, range)
   )
@@ -135,9 +146,10 @@ export async function dashboardMetrics(range: Range, targetDb: SraCarpetsDatabas
   const counterDays = await counterDaySales(range, targetDb)
   if (counterDays.sales > 0.004) {
     netSales = money(netSales + counterDays.sales)
-    // The shop's margin on these goods was recognised when they left the shop
-    // (see the counter-margin block below). The day therefore adds the sale and
-    // nothing else, so the margin is never counted twice.
+    // The percentage picked for the day IS the shop's profit on that money, so
+    // it is added straight to profit. A counter day is a sale of the main shop.
+    grossProfit = money(grossProfit + counterDays.profit)
+    confirmedProfit = money(confirmedProfit + counterDays.profit)
   }
 
   // The shop's own margin on goods sent to counters. Without this the owner

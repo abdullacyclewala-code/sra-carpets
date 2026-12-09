@@ -55,8 +55,10 @@ const TABS: Array<{ to: string; label: string; icon: typeof House; end?: boolean
 const MORE = [
   { to: '/sales/new', label: 'New bill', icon: ReceiptText, hint: 'Ring up a sale' },
   { to: '/credit', label: 'Credit book', icon: Landmark, hint: 'Regulars who pay later' },
-  { to: '/consignment', label: 'Counter stock', icon: Store, hint: 'Goods out at front counters', ownerOnly: true },
-  { to: '/counter-day', label: 'Counter day', icon: IndianRupee, hint: 'Sold, his profit, payment', ownerOnly: true },
+  { to: '/transfer', label: 'Send to counter', icon: Store, hint: 'Move goods from the shop to a counter', ownerOnly: true },
+  { to: '/counter', label: 'Counter', icon: IndianRupee, hint: 'Payment received, profit % for the day', ownerOnly: true },
+  { to: '/consignment', label: 'Counter stock (old)', icon: Store, hint: 'Goods out at front counters', ownerOnly: true },
+  { to: '/counter-day', label: 'Counter day (old)', icon: IndianRupee, hint: 'Sold, his profit, payment', ownerOnly: true },
   { to: '/purchases', label: 'Purchases', icon: Truck, hint: 'Goods coming in', ownerOnly: true },
   { to: '/reports', label: 'Reports', icon: BarChart3, hint: 'How the shop is doing' },
   { to: '/staff', label: 'Staff & approvals', icon: UserCog, hint: 'People and permissions', ownerOnly: true },

@@ -9,6 +9,8 @@ import type {
   CashSession,
   Category,
   Customer,
+  CounterDay,
+  CounterOpeningValue,
   CustomerPriceRule,
   Expense,
   ExpenseCategory,
@@ -119,6 +121,8 @@ export class SraCarpetsDatabase extends Dexie {
   app_meta!: Table<AppMetaRow, string>
   sequences!: Table<LocalSequenceRow, string>
   id_map!: Table<IdMapRow, string>
+  counter_days!: Table<CounterDay, string>
+  counter_opening_values!: Table<CounterOpeningValue, string>
 
   constructor(name = 'SraCarpetsDB_v23') {
     super(name)
@@ -128,6 +132,13 @@ export class SraCarpetsDatabase extends Dexie {
     this.version(3).stores({
       ...SCHEMA_V2,
       sync_checkpoints: 'table_name, last_pulled_at',
+    })
+    // v4: the simplified counter — one amount a day at a chosen profit %
+    this.version(4).stores({
+      ...SCHEMA_V2,
+      sync_checkpoints: 'table_name, last_pulled_at',
+      counter_days: 'id, location_id, day, created_at',
+      counter_opening_values: 'id, location_id, day, created_at',
     })
   }
 }
