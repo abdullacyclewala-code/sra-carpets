@@ -5,7 +5,7 @@ import { ArrowLeft, Plus, Trash2, Check, PackagePlus, Sparkles } from 'lucide-re
 import { db } from '../../db/dexie'
 import { useAppStore } from '../../store/appStore'
 import { postQuickBill, priceQuickLine, type QuickPin } from '../../services/quickBill'
-import { formatNum } from '../../lib/sizeAndUnits'
+import { formatNum, money } from '../../lib/sizeAndUnits'
 
 /**
  * Quick bill — for goods that came in today and are not in the stock book yet.
@@ -326,6 +326,12 @@ export function QuickBill() {
               </div>
             </div>
 
+            {(l.sellUnit === 'sqft' || l.costUnit === 'sqft') && area !== null && area < 10 ? (
+              <div className="text-[10.5px] text-warning leading-snug">
+                This mat is {formatNum(area)} sq ft — a doormat is sold by the pic. At ₹{formatNum(num(l.sell))}/sqft the
+                whole mat comes to ₹{formatNum(money(num(l.sell) * area))}. Tap /pic if you are selling it whole.
+              </div>
+            ) : null}
             {p.ok && total > 0 ? (
               <div className="text-[11px] text-muted leading-snug">
                 {area ? <span className="text-ink/80">{formatNum(area)} sq ft</span> : <span className="text-warning">size needed for /sqft</span>}

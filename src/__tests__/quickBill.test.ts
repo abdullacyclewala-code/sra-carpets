@@ -261,6 +261,44 @@ describe('quick bill, goods not yet in stock', () => {
     expect(carpet.area_sqft).toBe(24)
   })
 
+  it('a doormat sold by the pic never touches square feet', async () => {
+    // 10 sada doormats at ₹65 each, cost ₹45 each
+    const res = await postQuickBill(
+      {
+        location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+        payment_lines: [{ method: 'cash', amount: 650 }],
+        lines: [
+          {
+            product_id: '',
+            variant_id: '',
+            name: 'Sada Doormat',
+            size_input: '22/16',
+            size_unit: 'inch',
+            cost_price: 45,
+            cost_unit: 'piece',
+            selling_price: 65,
+            price_unit: 'piece',
+            stock_unit: 'piece',
+            qty: 10,
+            sale_unit: 'piece',
+          },
+        ],
+      },
+      owner,
+      db
+    )
+    const item = res.items[0]
+    expect(item.qty).toBe(10)
+    expect(item.sale_unit).toBe('piece')
+    expect(item.actual_unit_price).toBe(65) // the pic rate, untouched
+    expect(item.line_total).toBe(650)
+    expect(item.cogs_total).toBe(450)
+    expect(res.sale.grand_total).toBe(650)
+    expect(res.sale.gross_profit).toBe(200)
+    // and the size is still the doormat's real size, not 352 sq ft
+    expect(res.lines[0].area_sqft).toBeCloseTo(2.4444, 3)
+  })
+
   it('a walk-in cannot take goods on credit', async () => {
     await expect(
       postQuickBill(
