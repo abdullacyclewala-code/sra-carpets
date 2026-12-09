@@ -104,10 +104,11 @@ describe("each counter's own profit, and the shop's margin on it", () => {
     expect(counter.profit + counter.shop_margin_on_this_counter).toBe(500)
 
     // and the dashboard agrees, without ever adding the counter's 1500 and the
-    // shop's 1200 together into faked 2700 of sales
+    // shop's 1200 together into faked 2700 of sales. The shop's margin is
+    // reported but not counted as profit until the counter actually pays.
     const metrics = await dashboardMetrics(todayRange(), db)
     expect(metrics.net_sales).toBe(1500)
-    expect(metrics.gross_profit).toBe(500)
+    expect(metrics.gross_profit).toBe(300)
   })
 
   it('paying the shop clears what it owes but changes no profit', async () => {

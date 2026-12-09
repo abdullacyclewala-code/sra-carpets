@@ -214,3 +214,23 @@ describe('the shelf is always valued selling, and selling minus the %', () => {
     expect(after.lines[0].qty).toBe(9)
   })
 })
+
+describe('nothing is booked before the money arrives', () => {
+  it('sending goods earns no profit; the payment earns exactly the percentage', async () => {
+    const { locationId } = await counterWithGoods()
+    const rng = { from: '2000-01-01', to: '2999-12-31' } as never
+
+    const afterSend = await dashboardMetrics(rng, db)
+    // goods at a counter are not a sale and not profit yet
+    expect(afterSend.net_sales).toBe(0)
+    expect(afterSend.gross_profit).toBe(0)
+
+    await recordCounterPayment({ location_id: locationId, received: 1000, profit_pct: 0.15 }, owner, db)
+
+    const afterPay = await dashboardMetrics(rng, db)
+    expect(afterPay.net_sales).toBe(1000)
+    expect(afterPay.gross_profit).toBe(150)
+    // and the margin on transfer is reported, never added on top
+    expect(afterPay.counter_margin).toBe(1500)
+  })
+})

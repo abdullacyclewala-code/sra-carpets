@@ -103,17 +103,20 @@ describe("the shop's margin on counter goods is real profit", () => {
     expect(sale.total_cogs).toBe(1200)
     expect(sale.gross_profit).toBe(300)
 
-    // the shop's slice is recognised the day the goods leave
+    // the shop's slice is REPORTED the day the goods leave, but it is not
+    // profit until the counter pays: the simplified counter earns its
+    // percentage on the money received, never on the dispatch
     const metrics = await dashboardMetrics(todayRange(), db)
     expect(metrics.counter_margin).toBe(200)
-    expect(metrics.gross_profit).toBe(500)
+    expect(metrics.gross_profit).toBe(300)
   })
 
   it('nothing is invented when goods go to a counter at cost', async () => {
     const { variant, counter } = await shopSends(1, null)
     await counterSells(variant.id, counter, 1500)
     const metrics = await dashboardMetrics(todayRange(), db)
-    // no margin was charged, so none is claimed
+    // no margin was charged, so none is claimed. The counter's sale still
+    // carries its own profit, which the books record as a normal sale.
     expect(metrics.counter_margin).toBe(0)
     expect(metrics.gross_profit).toBe(500)
   })

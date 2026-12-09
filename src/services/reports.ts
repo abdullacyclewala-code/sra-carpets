@@ -152,17 +152,17 @@ export async function dashboardMetrics(range: Range, targetDb: SraCarpetsDatabas
     confirmedProfit = money(confirmedProfit + counterDays.profit)
   }
 
-  // The shop's own margin on goods sent to counters. Without this the owner
-  // sees only the counter's slice of a sale and understates his true profit.
-  const margin = await counterMarginByDate(targetDb)
+  // The shop's margin on goods sitting at counters is NOT profit yet. Under the
+  // simplified counter the shop earns its percentage when the counter hands
+  // money over (counterDaySales above); recognising a margin at transfer time
+  // as well would report the same profit twice and long before it was earned.
+  // The booked margin is still reported separately so it is never hidden.
   let counterMargin = 0
-  for (const [date, amount] of margin.byDate) {
-    if (inRange(date, range)) counterMargin = money(counterMargin + amount)
-  }
-  if (Math.abs(counterMargin) > 0.004) {
-    grossProfit = money(grossProfit + counterMargin)
-    // a counter price is a decided, recorded figure — never provisional
-    confirmedProfit = money(confirmedProfit + counterMargin)
+  {
+    const margin = await counterMarginByDate(targetDb)
+    for (const [date, amount] of margin.byDate) {
+      if (inRange(date, range)) counterMargin = money(counterMargin + amount)
+    }
   }
 
   const payments = await targetDb.payments.toArray()

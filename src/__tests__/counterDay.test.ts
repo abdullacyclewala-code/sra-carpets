@@ -73,11 +73,11 @@ describe('a counter day from two numbers', () => {
     const m = await dashboardMetrics(todayRange(), db)
     expect(m.net_sales).toBe(120000)
 
-    // The shop's margin was already recognised when the goods left the shop
-    // (200 rugs × ₹200 = ₹40,000, the approach you chose). The day adds none,
-    // so it can never be counted twice.
+    // The margin on goods sent to a counter is reported, never added to profit
+    // before the counter has actually paid: under the simplified counter the
+    // shop earns its percentage on the money received, not on the dispatch.
     expect(m.counter_margin).toBe(40000)
-    expect(m.gross_profit).toBe(40000)
+    expect(m.gross_profit).toBe(0)
   })
 
   it('both inventories move together, off the same pieces', async () => {
