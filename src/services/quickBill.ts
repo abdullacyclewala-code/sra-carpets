@@ -39,6 +39,8 @@ export interface QuickPin {
   /** what the shop calls it — the same words used on the floor */
   name: string
   size_input: string
+  /** doormats are written in inches — 22/16 in, never 22 ft */
+  size_unit?: 'ft' | 'inch'
   shape?: 'rectangle' | 'round' | 'runner'
   /** what the goods cost — per piece, or per sq ft when bought by area */
   cost_price: number
@@ -82,6 +84,7 @@ export interface QuickBillLineResult {
 /** One line as the screen holds it — cheap, before any stock is touched. */
 export function priceQuickLine(pin: {
   size_input: string
+  size_unit?: 'ft' | 'inch'
   cost_price: number
   cost_unit?: 'piece' | 'sqft'
   selling_price: number
@@ -91,7 +94,7 @@ export function priceQuickLine(pin: {
   sale_unit: 'piece' | 'sqft'
   charged_price?: number | null
 }): { ok: boolean; error?: string; area_sqft: number | null; unit_price: number; total: number; cost_total: number } {
-  const parsed = parseSizeExpression(pin.size_input ?? '')
+  const parsed = parseSizeExpression(pin.size_input ?? '', 'rectangle', pin.size_unit ?? 'ft')
   const area = parsed.valid ? parsed.areaSqft ?? null : null
   if (pin.price_unit === 'sqft' && (!area || area <= 0)) {
     return {
@@ -163,7 +166,7 @@ async function findOrCreateQuickProduct(
     }
   }
 
-  const parsed = parseSizeExpression(pin.size_input ?? '', pin.shape ?? 'rectangle')
+  const parsed = parseSizeExpression(pin.size_input ?? '', pin.shape ?? 'rectangle', pin.size_unit ?? 'ft')
   if (!parsed.valid) throw new BusinessRuleError(parsed.error ?? 'Enter the size, for example 4*6.', 'VALIDATION')
 
   const { product, variants } = await createProduct(
@@ -176,6 +179,7 @@ async function findOrCreateQuickProduct(
         {
           size_input: pin.size_input,
           shape: pin.shape ?? 'rectangle',
+          size_unit: pin.size_unit ?? 'ft',
           base_unit: pin.stock_unit,
           default_sale_unit: pin.sale_unit === pin.stock_unit ? pin.stock_unit : pin.stock_unit,
           allowed_sale_units: pin.stock_unit === 'sqft' ? ['sqft', 'piece'] : ['piece', 'sqft'],
@@ -194,7 +198,7 @@ async function findOrCreateQuickProduct(
 }
 
 function parseSizeExpressionWithShape(pin: QuickPin): string {
-  const parsed = parseSizeExpression(pin.size_input ?? '', pin.shape ?? 'rectangle')
+  const parsed = parseSizeExpression(pin.size_input ?? '', pin.shape ?? 'rectangle', pin.size_unit ?? 'ft')
   return parsed.valid ? parsed.display ?? '' : ''
 }
 
@@ -402,7 +406,9 @@ export async function postQuickBill(
       gross_profit: money(subtotal - totalCogs),
       has_provisional_cost: false,
       has_negative_stock_override: preparedLines.some((l) => l.unknown > TINY),
-      notes: input.notes ?? 'Quick bill — goods not yet in the stock book.',
+      // the customer's bill carries the shop's own words only — that the goods
+      // came in today is bookkeeping, not something to print on their copy
+      notes: input.notes,
       device_id: device,
       sync_status: 'waiting_sync',
       idempotency_key: `sale:${saleId}`,
@@ -555,7 +561,9 @@ export async function postQuickBill(
         suggested_price_snapshot: line.pin.selling_price,
         price_source: 'manual_override',
         override_reason: 'Quick bill',
-        actual_unit_price: line.unitPrice,
+        // the bill prints the rate the shop quotes — ₹65 a sq ft stays visible
+        // as ₹65 a sq ft, and the piece rate is the whole piece's price
+        actual_unit_price: line.saleUnit === 'sqft' ? line.unitPrice : money(line.lineTotal / line.qty),
         line_discount: 0,
         tax_rate_snapshot: 0,
         tax_amount_snapshot: 0,

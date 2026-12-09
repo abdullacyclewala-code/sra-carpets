@@ -23,6 +23,7 @@ interface DraftLine {
   key: string
   name: string
   size: string
+  sizeUnit: 'ft' | 'inch'
   qty: string
   cost: string
   costUnit: 'piece' | 'sqft'
@@ -37,6 +38,7 @@ function blankLine(): DraftLine {
     key: Math.random().toString(36).slice(2),
     name: '',
     size: '',
+    sizeUnit: 'ft',
     qty: '1',
     cost: '',
     costUnit: 'piece',
@@ -77,6 +79,7 @@ export function QuickBill() {
       lines.map((l) => {
         const pin = {
           size_input: l.size,
+          size_unit: l.sizeUnit,
           cost_price: num(l.cost),
           cost_unit: l.costUnit,
           selling_price: num(l.sell),
@@ -116,6 +119,7 @@ export function QuickBill() {
         variant_id: '',
         name: l.name.trim(),
         size_input: l.size.trim(),
+        size_unit: l.sizeUnit,
         cost_price: num(l.cost),
         cost_unit: l.costUnit,
         selling_price: num(l.sell),
@@ -232,10 +236,26 @@ export function QuickBill() {
 
             <div className="grid grid-cols-[1fr,88px] gap-2">
               <div>
-                <label className="label">Size (4*6, 22/16, 3x5)</label>
+                <div className="flex items-end justify-between mb-1">
+                  <label className="label !mb-0">Size</label>
+                  <div className="flex rounded-md overflow-hidden border border-line">
+                    {(['ft', 'inch'] as const).map((u) => (
+                      <button
+                        key={u}
+                        className={
+                          'px-1.5 py-0.5 text-[9.5px] font-semibold ' +
+                          (l.sizeUnit === u ? 'bg-accent text-[#14243a]' : 'bg-panel text-muted')
+                        }
+                        onClick={() => update(l.key, { sizeUnit: u })}
+                      >
+                        {u === 'ft' ? 'feet' : 'inches'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <input
                   className="field text-[15px] font-semibold"
-                  placeholder="4*6"
+                  placeholder={l.sizeUnit === 'ft' ? '4*6' : '22/16'}
                   value={l.size}
                   onChange={(e) => update(l.key, { size: e.target.value })}
                 />

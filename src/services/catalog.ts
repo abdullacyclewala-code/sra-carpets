@@ -21,6 +21,8 @@ import { money, parseSizeExpression } from '../lib/sizeAndUnits'
 
 export interface VariantInput {
   design?: string
+  /** written size unit: doormats are inches (22/16), carpets are feet (2/3) */
+  size_unit?: 'ft' | 'inch'
   colour?: string
   material_override?: string
   size_input?: string
@@ -136,7 +138,7 @@ export async function createProduct(
         : allowedBase
 
       const shape = v.shape ?? (input.track_rolls ? 'runner' : 'rectangle')
-      const parsed = parseSizeExpression(v.size_input ?? '', shape, 'ft', v.manual_area_sqft)
+      const parsed = parseSizeExpression(v.size_input ?? '', shape, v.size_unit ?? 'ft', v.manual_area_sqft)
       if (!parsed.valid) {
         throw new BusinessRuleError(parsed.error ?? 'Invalid size entry.')
       }

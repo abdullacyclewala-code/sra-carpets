@@ -4,6 +4,8 @@ import { SraCarpetsDatabase, ensureSystemBootstrap, SYSTEM_IDS } from '../db/dex
 import type { StaffMember } from '../types/domain'
 import { postQuickBill, quickPendings, stockInQuickProduct, priceQuickLine } from '../services/quickBill'
 import { dashboardMetrics } from '../services/reports'
+import { getBusinessSettings } from '../db/dexie'
+import { generateInvoicePdf } from '../services/invoicePdf'
 
 /**
  * Quick bill — the morning's delivery, sold before anyone typed it in.
@@ -231,6 +233,34 @@ describe('quick bill, goods not yet in stock', () => {
     expect(second.sale.total_cogs).toBe(1800)
   })
 
+  it('a doormat written in inches stays a doormat — 22/16 is 2.44 sq ft, never 352', async () => {
+    const priced = priceQuickLine({
+      size_input: '22/16',
+      size_unit: 'inch',
+      cost_price: 45,
+      cost_unit: 'sqft',
+      selling_price: 65,
+      price_unit: 'sqft',
+      qty: 1,
+      sale_unit: 'piece',
+    })
+    expect(priced.area_sqft).toBeCloseTo(2.4444, 3)
+    // 2.44 sq ft × ₹65 = ₹159 for the doormat, not ₹22,880
+    expect(priced.total).toBeCloseTo(158.89, 1)
+    expect(priced.cost_total).toBeCloseTo(110, 0)
+
+    // an unmarked 4*6 is still feet
+    const carpet = priceQuickLine({
+      size_input: '4*6',
+      cost_price: 850,
+      selling_price: 1200,
+      price_unit: 'piece',
+      qty: 1,
+      sale_unit: 'piece',
+    })
+    expect(carpet.area_sqft).toBe(24)
+  })
+
   it('a walk-in cannot take goods on credit', async () => {
     await expect(
       postQuickBill(
@@ -313,4 +343,52 @@ describe('quick bill, goods not yet in stock', () => {
     const products = await db.products.toArray()
     expect(products.filter((p) => p.is_quick_bill).map((p) => p.name).sort()).toEqual(['Blue Mat', 'Red Mat'])
   })
+
+  it('the quick bill draws the same PDF bill as any other sale', async () => {
+    const res = await postQuickBill(
+      {
+        location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+        payment_lines: [{ method: 'cash', amount: 2400 }],
+        lines: [
+          {
+            product_id: '',
+            variant_id: '',
+            name: 'New Doormat',
+            size_input: '4*6',
+            cost_price: 850,
+            selling_price: 1200,
+            price_unit: 'piece',
+            stock_unit: 'piece',
+            qty: 2,
+            sale_unit: 'piece',
+          },
+        ],
+      },
+      owner,
+      db
+    )
+
+    // exactly the call SaleDetail makes when the bill screen opens
+    const settings = await getBusinessSettings(db)
+    const blob = (await generateInvoicePdf(
+      {
+        sale: res.sale,
+        items: res.items,
+        settings,
+        counterName: 'Main Shop',
+      },
+      'blob'
+    )) as Blob
+
+    expect(blob).toBeTruthy()
+    expect(blob.size).toBeGreaterThan(1000)
+    // a real PDF, not an empty page
+    const head = new TextDecoder().decode(new Uint8Array(await blob.slice(0, 5).arrayBuffer()))
+    expect(head).toBe('%PDF-')
+
+    // and it carries this bill's own item, size and money
+    expect(res.items[0].product_name_snapshot).toBe('New Doormat')
+    expect(res.items[0].size_display_snapshot).toContain('4')
+    expect(res.items[0].line_total).toBe(2400)
+  }, 20000)
 })
