@@ -30,6 +30,7 @@ import { Consignment } from './pages/Consignment'
 import { CounterDay } from './pages/CounterDay'
 import { Counter } from './pages/Counter'
 import { Transfer } from './pages/Transfer'
+import { Profit } from './pages/Profit'
 import { EmptyState, Card, Toasts } from './components/ui'
 
 export default function App() {
@@ -133,6 +134,7 @@ function AppRoutes() {
           <Route path="/credit" element={<CreditBook />} />
           <Route path="/consignment" element={<Consignment />} />
           <Route path="/counter" element={<Counter />} />
+          <Route path="/profit" element={<Profit />} />
           <Route path="/counter-day" element={<CounterDay />} />
           <Route path="/transfer" element={<Transfer />} />
           <Route path="/customers" element={<Customers />} />

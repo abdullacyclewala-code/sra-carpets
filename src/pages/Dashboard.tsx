@@ -116,6 +116,7 @@ export function Dashboard() {
     { to: '/quick', label: 'Quick Bill', hint: 'Stock not in the book yet', icon: Zap },
     { to: '/sales/new', label: 'New Bill', hint: 'Record a sale', icon: ShoppingCart },
     { to: '/inventory', label: 'Stock', hint: 'View & add goods', icon: Boxes },
+    { to: '/profit', label: 'Profit', hint: 'Bill by bill', icon: TrendingUp },
     { to: '/reports', label: 'Reports', hint: 'Insights', icon: BarChart3 },
     { to: '/credit', label: 'Credit Book', hint: 'Who owes you', icon: Landmark },
   ]

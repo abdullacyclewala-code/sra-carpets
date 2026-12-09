@@ -264,9 +264,10 @@ export const SYSTEM_IDS = {
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
   business_name: 'SRA Carpets',
-  tagline: 'Carpets · Doormats · Runners — Wholesale & Retail',
-  phone: '',
-  address: '',
+  // the shop's own words, off its printed pad — one number only
+  tagline: 'Carpets & Doormat Wholesaler',
+  phone: '84337 38061',
+  address: '28, SHAIKH MEMON STREET, DUBAAS MARKET, MUMBAI – 400002',
   gstin: '',
   gst_enabled: false,
   default_tax_percent: 12,
@@ -326,6 +327,41 @@ export async function saveBusinessSettings(
  * account would leave the ledger looking incomplete. Adding them is safe to
  * repeat: each is put only if its id is absent.
  */
+/**
+ * Put the shop's own name, number and address on the bill.
+ *
+ * A device set up before the pad's details were known carries an empty phone
+ * and address, and an empty line prints as a bill with no shop on it. These
+ * are filled in once; whatever the owner has typed himself is never touched.
+ */
+export async function ensureShopDetails(targetDb: SraCarpetsDatabase = db): Promise<void> {
+  const row = await targetDb.app_meta.get('business_settings')
+  const current = (row?.value ?? {}) as Partial<BusinessSettings>
+  const tagline = String(current.tagline ?? '')
+  const staleTagline =
+    !tagline || trademarkish(tagline)
+  const next = {
+    ...current,
+    business_name: current.business_name?.trim() ? current.business_name : DEFAULT_SETTINGS.business_name,
+    tagline: staleTagline ? DEFAULT_SETTINGS.tagline : current.tagline,
+    phone: String(current.phone ?? '').trim() ? current.phone : DEFAULT_SETTINGS.phone,
+    address: String(current.address ?? '').trim() ? current.address : DEFAULT_SETTINGS.address,
+  }
+  const changed =
+    next.business_name !== current.business_name ||
+    next.tagline !== current.tagline ||
+    next.phone !== current.phone ||
+    next.address !== current.address
+  if (changed) {
+    await targetDb.app_meta.put({ key: 'business_settings', value: next, updated_at: new Date().toISOString() })
+  }
+}
+
+/** the old generic line, not something the owner chose to type */
+function trademarkish(tagline: string): boolean {
+  return /wholesale\s*&\s*retail/i.test(tagline) && /carpets\s*·/i.test(tagline)
+}
+
 export async function ensureNewAccounts(targetDb: SraCarpetsDatabase = db): Promise<void> {
   const now = new Date().toISOString()
   const wanted = [
@@ -368,6 +404,7 @@ export async function ensureSystemBootstrap(targetDb: SraCarpetsDatabase = db): 
   const initialized = await targetDb.app_meta.get('bootstrapped_v23')
   if (initialized) {
     await ensureNewAccounts(targetDb)
+    await ensureShopDetails(targetDb)
     return
   }
 

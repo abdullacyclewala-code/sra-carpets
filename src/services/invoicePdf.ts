@@ -54,34 +54,93 @@ export interface InvoiceRenderInput {
   items: SaleItem[]
   settings: BusinessSettings
   counterName: string
+  /**
+   * Show cost and profit lines on the bill. The customer's copy never carries
+   * these — it is only for the owner's own record, and only when asked for.
+   */
+  showCost?: boolean
 }
 
+/**
+ * The bill, drawn to look like the shop's own printed pad.
+ *
+ *   ┌────────────────────────────────────────────┐
+ *   │ SRA CARPETS                 [ picture band ]│
+ *   │ Carpets & Doormat Wholesaler                │
+ *   ├────────────────────────────────────────────┤
+ *   │ Customer / Phone / Address      Bill No.    │
+ *   │                                 Date        │
+ *   ├────┬──────────────────────────┬─────┬───────┤
+ *   │ Sr │ Product / Description    │ Qty │ Rate  │
+ *   ├────┴──────────────────────────┴─────┴───────┤
+ *   │ ▣ Cash   ▢ Credit                Grand Total│
+ *   ├────────────────────────────────────────────┤
+ *   │ phone · address           For SRA Carpets   │
+ *   │ Thank You!                   Authorised     │
+ *   └────────────────────────────────────────────┘
+ *
+ * Company colours run through it: midnight navy (#142B4A) with a gold rule
+ * (#C49A52), the same two the shop's pad and signboard use.
+ */
+
+const NAVY = '#142B4A'
+const NAVY_SOFT = '#1E3A5F'
+const GOLD = '#C49A52'
+const CREAM = '#FBF7EE'
+const INK = '#253447'
+const MUTED = '#637386'
+const LINE = '#D9DFE7'
+
 function buildDocDefinition(input: InvoiceRenderInput): object {
-  const { sale, items, settings, counterName } = input
+  const { sale, items, settings, counterName, showCost } = input
   const isMemo = sale.invoice_format === 'cash_memo'
   const title = isMemo ? 'CASH MEMO' : 'TAX INVOICE'
   const docNumber = sale.invoice_number ?? `${sale.local_receipt_ref} (local)`
+  const paidInFull = sale.balance_due <= 0.004
 
-  const itemRows = [
+  const itemRows: object[][] = [
     [
-      { text: '#', style: 'tableHeader', alignment: 'left' },
-      { text: 'Item', style: 'tableHeader' },
-      { text: 'Size', style: 'tableHeader' },
-      { text: 'Qty', style: 'tableHeader', alignment: 'right' },
-      { text: 'Unit', style: 'tableHeader', alignment: 'center' },
-      { text: 'Rate', style: 'tableHeader', alignment: 'right' },
-      { text: 'Amount', style: 'tableHeader', alignment: 'right' },
+      { text: 'Sr.\nNo.', style: 'th', alignment: 'center', width: 26 },
+      { text: 'Product / Description', style: 'th' },
+      { text: 'Size', style: 'th', alignment: 'center', width: 96 },
+      { text: 'Qty', style: 'th', alignment: 'center', width: 46 },
+      { text: 'Rate (₹)', style: 'th', alignment: 'right', width: 66 },
+      { text: 'Amount (₹)', style: 'th', alignment: 'right', width: 74 },
     ],
-    ...items.map((i, idx) => [
-      { text: String(idx + 1) },
-      { text: `${i.product_name_snapshot}\n${i.sku_snapshot}` },
-      { text: i.size_display_snapshot ?? '—' },
-      { text: String(i.qty), alignment: 'right' },
-      { text: i.sale_unit === 'sqft' ? 'sq ft' : i.sale_unit, alignment: 'center' },
-      { text: inr(i.actual_unit_price), alignment: 'right' },
-      { text: inr(i.line_total - i.line_discount), alignment: 'right' },
-    ]),
+    ...items.map((i, idx) => {
+      const unitLabel = i.sale_unit === 'sqft' ? 'sq ft' : i.sale_unit === 'metre' ? 'mtr' : 'pc'
+      return [
+        { text: String(idx + 1), alignment: 'center', style: 'td', color: MUTED },
+        {
+          stack: [
+            { text: i.product_name_snapshot, bold: true, fontSize: 10, color: INK },
+            { text: i.sku_snapshot, fontSize: 7.5, color: MUTED },
+          ],
+          margin: [0, 2, 0, 2],
+        },
+        { text: i.size_display_snapshot ?? '—', alignment: 'center', style: 'td' },
+        { text: `${i.qty} ${unitLabel}`, alignment: 'center', style: 'td' },
+        { text: inr(i.actual_unit_price), alignment: 'right', style: 'td' },
+        { text: inr(i.line_total - i.line_discount), alignment: 'right', style: 'td', bold: true },
+      ]
+    }),
   ]
+
+  // Keep the pad's twelve thin lines so a short bill still looks like the pad
+  // — but never print empty rows: a bill with a blank line looks tampered with.
+  const blankRows: object[][] = []
+  if (items.length < 6) {
+    for (let i = items.length; i < 6; i++) {
+      blankRows.push([
+        { text: String(i + 1), alignment: 'center', style: 'td', color: '#C8CED6' },
+        { text: ' ', style: 'td' },
+        { text: '', style: 'td' },
+        { text: '', style: 'td' },
+        { text: '', style: 'td' },
+        { text: '', style: 'td' },
+      ])
+    }
+  }
 
   const totals: object[] = [
     { columns: [{ text: 'Subtotal', width: '*' }, { text: inr(sale.subtotal), width: 110, alignment: 'right' }] },
@@ -92,100 +151,321 @@ function buildDocDefinition(input: InvoiceRenderInput): object {
   if (sale.tax_enabled_snapshot && sale.tax_total > 0) {
     totals.push({ columns: [{ text: 'GST', width: '*' }, { text: inr(sale.tax_total), width: 110, alignment: 'right' }] })
   }
-  totals.push({
-    columns: [
-      { text: 'Total', bold: true, width: '*' },
-      { text: inr(sale.grand_total), bold: true, width: 110, alignment: 'right' },
-    ],
-    margin: [0, 4, 0, 0],
-  })
-  totals.push({ columns: [{ text: 'Paid at sale', width: '*' }, { text: inr(sale.amount_paid_at_sale), width: 110, alignment: 'right' }] })
-  totals.push({ columns: [{ text: 'Balance due', width: '*' }, { text: inr(sale.balance_due), width: 110, alignment: 'right' }] })
+  if (sale.balance_due > 0.004) {
+    totals.push({ columns: [{ text: 'Paid', width: '*' }, { text: inr(sale.amount_paid_at_sale), width: 110, alignment: 'right' }] })
+    totals.push({
+      columns: [
+        { text: 'Balance due', width: '*', bold: true, color: '#A33A3A' },
+        { text: inr(sale.balance_due), width: 110, alignment: 'right', bold: true, color: '#A33A3A' },
+      ],
+    })
+  }
+
+  const footerPhones = settings.phone
+    ? settings.phone.split(/[,;|]/).map((p) => p.trim()).filter(Boolean)
+    : []
 
   return {
     pageSize: 'A4',
-    pageMargins: [36, 40, 36, 44],
-    defaultStyle: { fontSize: 10, color: '#253447' },
+    pageMargins: [36, 30, 36, 30],
+    defaultStyle: { fontSize: 9.5, color: INK },
     styles: {
-      shopName: { fontSize: 20, bold: true, color: '#142B4A' },
-      subtitle: { fontSize: 9, color: '#637386' },
-      title: { fontSize: 13, bold: true, color: '#142B4A', alignment: 'right' },
-      tableHeader: { bold: true, fontSize: 9, color: '#ffffff', fillColor: '#142B4A' },
-      small: { fontSize: 8.5, color: '#637386' },
-      footer: { fontSize: 8, color: '#637386', alignment: 'center' },
+      th: { bold: true, fontSize: 9, color: '#FFFFFF', fillColor: NAVY, margin: [4, 5, 4, 5] },
+      td: { fontSize: 9.5 },
+      small: { fontSize: 8, color: MUTED },
+      label: { fontSize: 8, color: MUTED },
+      value: { fontSize: 9.5, color: INK },
+      sectionTitle: { fontSize: 9, bold: true, color: NAVY, characterSpacing: 0.6 },
     },
     content: [
+      // ---------- the pad header: navy plate, shop name, picture band ----------
       {
+        table: {
+          widths: ['*'],
+          body: [
+            [
+              {
+                fillColor: CREAM,
+                margin: [16, 14, 16, 12],
+                columns: [
+                  {
+                    width: '*',
+                    stack: [
+                      { text: (settings.business_name || 'SRA CARPETS').toUpperCase(), fontSize: 26, bold: true, color: NAVY, characterSpacing: 1.2 },
+                      {
+                        text: settings.tagline || 'Carpets & Doormat Wholesaler',
+                        fontSize: 10.5,
+                        italics: true,
+                        color: NAVY_SOFT,
+                        margin: [1, 2, 0, 0],
+                      },
+                      { canvas: [{ type: 'line', x1: 0, y1: 6, x2: 170, y2: 6, lineWidth: 1.4, lineColor: GOLD }] },
+                    ],
+                  },
+                  {
+                    width: 190,
+                    stack: [
+                      {
+                        // a printed pad carries a picture of the shop's own room;
+                        // this band stands in for it in the same colours
+                        table: {
+                          widths: ['*'],
+                          body: [
+                            [
+                              {
+                                fillColor: NAVY_SOFT,
+                                height: 64,
+                                margin: [10, 10, 10, 10],
+                                stack: [
+                                  { text: title, fontSize: 9, bold: true, color: GOLD, alignment: 'center', characterSpacing: 1.4 },
+                                  { canvas: [{ type: 'line', x1: 34, y1: 5, x2: 136, y2: 5, lineWidth: 0.8, lineColor: GOLD }], margin: [0, 2, 0, 0] },
+                                  {
+                                    text: settings.gst_enabled && settings.gstin ? `GSTIN ${settings.gstin}` : 'CARPETS · DOORMATS · RUNNERS',
+                                    fontSize: 7.5,
+                                    color: '#DCE5EF',
+                                    alignment: 'center',
+                                    margin: [0, 5, 0, 0],
+                                  },
+                                  { text: 'Wholesale & Retail', fontSize: 7, italics: true, color: '#AFC3D9', alignment: 'center', margin: [0, 3, 0, 0] },
+                                ],
+                              },
+                            ],
+                          ],
+                        },
+                        layout: 'noBorders',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          ],
+        },
+        layout: 'noBorders',
+        margin: [0, 0, 0, 0],
+      },
+      { canvas: [{ type: 'rect', x: 0, y: 0, w: 523, h: 3, color: NAVY }] },
+
+      // ---------- customer and bill details, as on the pad ----------
+      {
+        margin: [0, 14, 0, 0],
         columns: [
           {
             width: '*',
             stack: [
-              { text: settings.business_name, style: 'shopName' },
-              settings.tagline ? { text: settings.tagline, style: 'subtitle' } : {},
-              settings.address ? { text: settings.address, style: 'subtitle' } : {},
-              settings.phone ? { text: `Phone: ${settings.phone}`, style: 'subtitle' } : {},
-              settings.gst_enabled && settings.gstin ? { text: `GSTIN: ${settings.gstin}`, style: 'subtitle' } : {},
+              { text: 'CUSTOMER', style: 'sectionTitle', margin: [0, 0, 0, 4] },
+              {
+                table: {
+                  widths: [62, '*'],
+                  body: [
+                    [{ text: 'Name', style: 'label' }, { text: sale.customer_name_snapshot, style: 'value', bold: true }],
+                    [
+                      { text: 'Phone No.', style: 'label' },
+                      { text: sale.customer_phone_snapshot || '—', style: 'value' },
+                    ],
+                    [
+                      { text: 'Sale', style: 'label' },
+                      { text: `${sale.sale_type === 'wholesale' ? 'WHOLESALE' : 'RETAIL'} · ${counterName}`, style: 'value' },
+                    ],
+                  ],
+                },
+                layout: 'noBorders',
+              },
             ],
           },
           {
             width: 200,
             stack: [
-              { text: title, style: 'title' },
-              { text: `No: ${docNumber}`, alignment: 'right', fontSize: 9 },
-              { text: `Date: ${sale.sale_date}`, alignment: 'right', fontSize: 9 },
-              { text: `Counter: ${counterName}`, alignment: 'right', fontSize: 9 },
-              { text: `Served by: ${sale.created_by_name}`, alignment: 'right', fontSize: 9 },
-              sale.invoice_number
-                ? {}
-                : { text: `Local ref: ${sale.local_receipt_ref}`, alignment: 'right', fontSize: 8, color: '#A87532' },
+              { text: 'BILL', style: 'sectionTitle', alignment: 'right', margin: [0, 0, 0, 4] },
+              {
+                table: {
+                  widths: [56, '*'],
+                  body: [
+                    [{ text: 'Bill No.', style: 'label' }, { text: docNumber, style: 'value', bold: true, alignment: 'right' }],
+                    [{ text: 'Date', style: 'label' }, { text: sale.sale_date, style: 'value', alignment: 'right' }],
+                    [{ text: 'Served by', style: 'label' }, { text: sale.created_by_name, style: 'value', alignment: 'right' }],
+                  ],
+                },
+                layout: 'noBorders',
+              },
             ],
           },
         ],
       },
-      { canvas: [{ type: 'line', x1: 0, y1: 8, x2: 523, y2: 8, lineWidth: 1, lineColor: '#C49A52' }] },
+
+      // ---------- the goods ----------
       {
-        margin: [0, 8, 0, 0],
+        margin: [0, 14, 0, 0],
+        table: {
+          headerRows: 1,
+          widths: [26, '*', 96, 46, 66, 74],
+          body: [...itemRows, ...blankRows],
+        },
+        layout: {
+          hLineColor: () => LINE,
+          vLineColor: () => LINE,
+          hLineWidth: (i: number) => (i === 1 ? 0 : 0.6),
+          vLineWidth: () => 0.6,
+          paddingTop: () => 5,
+          paddingBottom: () => 5,
+        },
+      },
+
+      // ---------- cash / credit, and the grand total ----------
+      {
+        margin: [0, 12, 0, 0],
         columns: [
           {
             width: '*',
             stack: [
-              { text: 'BILL TO', style: 'small', bold: true },
-              { text: sale.customer_name_snapshot, bold: true },
-              sale.customer_phone_snapshot ? { text: sale.customer_phone_snapshot, style: 'small' } : {},
+              {
+                columns: [
+                  // a drawn tick box — the font has no icon glyphs, and a box
+                  // that prints as an empty square would look like a blank form
+                  ...(paidInFull
+                    ? [
+                        { width: 12, canvas: [{ type: 'rect', x: 0, y: 1, w: 9, h: 9, lineWidth: 0.9, lineColor: NAVY, color: '#FFFFFF' }] },
+                        { width: 9, canvas: [{ type: 'line', x1: 1.5, y1: 5.5, x2: 4, y2: 8, lineWidth: 1.4, lineColor: NAVY }, { type: 'line', x1: 4, y1: 8, x2: 8, y2: 2.5, lineWidth: 1.4, lineColor: NAVY }] },
+                        { width: 'auto', text: 'Cash / UPI', bold: true, fontSize: 10, color: NAVY, margin: [2, 0, 14, 0] },
+                        { width: 12, canvas: [{ type: 'rect', x: 0, y: 1, w: 9, h: 9, lineWidth: 0.9, lineColor: '#9AA6B4', color: '#FFFFFF' }] },
+                        { width: 'auto', text: 'Credit', fontSize: 10, color: MUTED, margin: [2, 0, 0, 0] },
+                      ]
+                    : [
+                        { width: 12, canvas: [{ type: 'rect', x: 0, y: 1, w: 9, h: 9, lineWidth: 0.9, lineColor: '#9AA6B4', color: '#FFFFFF' }] },
+                        { width: 'auto', text: 'Cash / UPI', fontSize: 10, color: MUTED, margin: [2, 0, 14, 0] },
+                        { width: 12, canvas: [{ type: 'rect', x: 0, y: 1, w: 9, h: 9, lineWidth: 0.9, lineColor: '#A33A3A', color: '#FFFFFF' }] },
+                        { width: 9, canvas: [{ type: 'line', x1: 1.5, y1: 5.5, x2: 4, y2: 8, lineWidth: 1.4, lineColor: '#A33A3A' }, { type: 'line', x1: 4, y1: 8, x2: 8, y2: 2.5, lineWidth: 1.4, lineColor: '#A33A3A' }] },
+                        { width: 'auto', text: 'Credit', bold: true, fontSize: 10, color: '#A33A3A', margin: [2, 0, 0, 0] },
+                      ]),
+                ],
+              },
+              { text: `Paid today ${inr(sale.amount_paid_at_sale)}`, style: 'small', margin: [0, 4, 0, 0] },
             ],
           },
           {
-            width: 160,
-            stack: [{ text: sale.sale_type === 'wholesale' ? 'WHOLESALE' : 'RETAIL', alignment: 'right', style: 'small', bold: true }],
+            width: 250,
+            table: {
+              widths: ['*'],
+              body: [
+                [
+                  {
+                    fillColor: NAVY,
+                    margin: [10, 8, 10, 8],
+                    columns: [
+                      { text: 'GRAND TOTAL', bold: true, fontSize: 10.5, color: '#FFFFFF', characterSpacing: 0.5, width: '*' },
+                      { text: `₹ ${inr(sale.grand_total)}`, bold: true, fontSize: 13, color: '#FFFFFF', alignment: 'right' },
+                    ],
+                  },
+                ],
+                ...(totals.length > 1
+                  ? [
+                      [
+                        {
+                          margin: [10, 6, 10, 6],
+                          stack: totals.slice(1),
+                        },
+                      ],
+                    ]
+                  : []),
+              ],
+            },
+            layout: {
+              hLineColor: () => LINE,
+              vLineColor: () => LINE,
+              hLineWidth: () => 0.6,
+              vLineWidth: () => 0.6,
+            },
           },
         ],
       },
+
+      // ---------- owner-only cost and profit, never on a customer's copy ----------
+      ...(showCost
+        ? [
+            {
+              margin: [0, 12, 0, 0],
+              table: {
+                widths: ['*', 90, 90],
+                body: [
+                  [
+                    { text: 'OWNER COPY — cost and profit', bold: true, fontSize: 8, color: MUTED, fillColor: '#F2F5F9' },
+                    { text: 'Cost', bold: true, fontSize: 8, color: MUTED, fillColor: '#F2F5F9', alignment: 'right' },
+                    { text: 'Profit', bold: true, fontSize: 8, color: MUTED, fillColor: '#F2F5F9', alignment: 'right' },
+                  ],
+                  ...items.map((i) => [
+                    { text: `${i.product_name_snapshot} ${i.size_display_snapshot ? `· ${i.size_display_snapshot}` : ''}`, fontSize: 8, color: INK },
+                    { text: inr(i.cogs_total), fontSize: 8, alignment: 'right', color: INK },
+                    { text: inr(i.line_total - i.line_discount - i.cogs_total), fontSize: 8, alignment: 'right', color: '#1F7A4D' },
+                  ]),
+                  [
+                    { text: 'Bill total', bold: true, fontSize: 8, color: INK },
+                    { text: inr(sale.total_cogs), bold: true, fontSize: 8, alignment: 'right', color: INK },
+                    { text: inr(sale.gross_profit), bold: true, fontSize: 8, alignment: 'right', color: '#1F7A4D' },
+                  ],
+                ],
+              },
+              layout: {
+                hLineColor: () => LINE,
+                vLineColor: () => LINE,
+                hLineWidth: () => 0.4,
+                vLineWidth: () => 0.4,
+              },
+            },
+          ]
+        : []),
+
+      sale.notes ? { text: `Note: ${sale.notes}`, style: 'small', margin: [0, 10, 0, 0] } : {},
+
+      // ---------- the pad's bottom: contact, signature, thank you ----------
       {
-        margin: [0, 10, 0, 0],
-        table: { headerRows: 1, widths: [18, '*', 72, 32, 34, 62, 72], body: itemRows },
-        layout: {
-          hLineColor: () => '#D6DEE6',
-          vLineColor: () => '#D6DEE6',
-          hLineWidth: () => 0.5,
-          vLineWidth: () => 0.5,
-        },
+        margin: [0, 18, 0, 0],
+        columns: [
+          {
+            width: '*',
+            stack: [
+              ...(footerPhones.length
+                ? [{ text: footerPhones.join('   /   '), fontSize: 8.5, bold: true, color: NAVY }]
+                : []),
+              settings.address
+                ? { text: settings.address, fontSize: 8.5, color: INK, margin: [0, 3, 0, 0] }
+                : {},
+            ],
+          },
+          {
+            width: 190,
+            stack: [
+              { text: 'For ' + (settings.business_name || 'SRA Carpets'), alignment: 'right', fontSize: 9, bold: true, color: NAVY },
+              { canvas: [{ type: 'line', x1: 90, y1: 22, x2: 190, y2: 22, lineWidth: 0.7, lineColor: MUTED }] },
+              { text: 'Authorised Signatory', alignment: 'right', fontSize: 8, italics: true, color: MUTED, margin: [0, 3, 0, 0] },
+            ],
+          },
+        ],
       },
-      { margin: [0, 10, 0, 0], columns: [{ width: '*', text: '' }, { width: 260, stack: totals }] },
-      sale.notes ? { text: `Notes: ${sale.notes}`, style: 'small', margin: [0, 10, 0, 0] } : {},
+      { canvas: [{ type: 'line', x1: 0, y1: 8, x2: 523, y2: 8, lineWidth: 1, lineColor: GOLD }], margin: [0, 14, 0, 0] },
       {
-        text:
-          'Goods once sold are checked and accepted. Returns within store policy with the original bill only. ' +
-          'This document is a record of the transaction as agreed at the counter.',
-        style: 'small',
-        margin: [0, 14, 0, 0],
+        margin: [0, 6, 0, 0],
+        columns: [
+          { width: '*', text: 'Thank You!', fontSize: 13, italics: true, bold: true, color: NAVY },
+          {
+            width: '*',
+            text: settings.invoice_footer_note || 'Carpets · Doormats · Runners — Wholesale & Retail',
+            alignment: 'right',
+            fontSize: 7.5,
+            color: MUTED,
+          },
+        ],
       },
-      { text: settings.invoice_footer_note, style: 'footer', margin: [0, 16, 0, 0] },
     ],
-    footer: (currentPage: number, pageCount: number) => ({
-      text: `${settings.business_name} · ${pageCount > 1 ? `Page ${currentPage} of ${pageCount}` : 'Thank you'}`,
-      style: 'footer',
-      margin: [36, 10, 36, 0],
-    }),
+    footer: (currentPage: number, pageCount: number) =>
+      pageCount > 1
+        ? {
+            text: `${docNumber} · Page ${currentPage} of ${pageCount}`,
+            fontSize: 7.5,
+            color: MUTED,
+            alignment: 'center',
+            margin: [36, 6, 36, 0],
+          }
+        : undefined,
   }
 }
 
@@ -193,7 +473,8 @@ type PdfAction = 'download' | 'open' | 'blob'
 
 function fileSafeName(input: InvoiceRenderInput): string {
   const raw = input.sale.invoice_number ?? input.sale.local_receipt_ref ?? 'bill'
-  return `${String(raw).replace(/[\\/:*?"<>|]/g, '-')}.pdf`
+  const suffix = input.showCost ? '-owner' : ''
+  return `${String(raw).replace(/[\\/:*?"<>|]/g, '-')}${suffix}.pdf`
 }
 
 /**
@@ -293,19 +574,18 @@ function openInTab(url: string, filename: string): void {
   if (!win) downloadViaAnchor(url, filename)
 }
 
+function downloadViaAnchor(url: string, filename: string): void {
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
 /** Kept for callers that have no prepared file: renders, then hands over. */
 export async function generateInvoicePdf(input: InvoiceRenderInput, action: PdfAction = 'download'): Promise<Blob | void> {
   const prepared = await prepareInvoice(input)
   if (action === 'blob') return prepared.blob
   sharePreparedInvoice(prepared, action)
-}
-
-function downloadViaAnchor(url: string, filename: string): void {
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.rel = 'noopener'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
 }

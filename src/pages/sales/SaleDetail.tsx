@@ -58,6 +58,8 @@ export function SaleDetail() {
   // window or save a file, and drawing cannot finish inside one tap, so the
   // file has to be waiting before the finger lands.
   const [prepared, setPrepared] = useState<PreparedInvoice | null>(null)
+  /** the same bill with the owner's cost and profit printed on it */
+  const [preparedOwner, setPreparedOwner] = useState<PreparedInvoice | null>(null)
   const [preparing, setPreparing] = useState(true)
   const [pdfError, setPdfError] = useState<string | null>(null)
 
@@ -95,6 +97,35 @@ export function SaleDetail() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [billSignature, settings])
+
+  // The owner's copy is drawn only for the owner, and only when asked — it
+  // carries cost and profit and must never be handed to a customer by mistake.
+  useEffect(() => {
+    if (!data || !isOwner) return
+    let alive = true
+    prepareInvoice({
+      sale: data.sale,
+      items: data.items,
+      settings,
+      counterName: data.location?.name ?? '',
+      showCost: true,
+    })
+      .then((p) => {
+        if (!alive) {
+          URL.revokeObjectURL(p.url)
+          return
+        }
+        setPreparedOwner((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url)
+          return p
+        })
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billSignature, settings, isOwner])
 
   if (!data) {
     return (
@@ -185,6 +216,23 @@ export function SaleDetail() {
             <button className="btn btn-primary" disabled={preparing || !prepared} onClick={() => download('open')}>
               {preparing ? 'Drawing bill…' : 'Print / open'}
             </button>
+            {isOwner ? (
+              <button
+                className="btn btn-secondary"
+                disabled={!preparedOwner}
+                onClick={() => {
+                  if (!preparedOwner) return
+                  try {
+                    sharePreparedInvoice(preparedOwner, 'download')
+                    toast('info', 'Owner copy — this one shows cost and profit.')
+                  } catch {
+                    toast('error', 'Could not draw the owner copy.')
+                  }
+                }}
+              >
+                Bill PDF with profit
+              </button>
+            ) : null}
             {sale.status === 'posted' ? (
               <button className="btn btn-accent" onClick={() => setReturnOpen(true)}>
                 Return / cancel
