@@ -11,6 +11,7 @@ import type {
   Customer,
   CounterDay,
   CounterOpeningValue,
+  CounterValueMove,
   CustomerPriceRule,
   Expense,
   ExpenseCategory,
@@ -123,6 +124,7 @@ export class SraCarpetsDatabase extends Dexie {
   id_map!: Table<IdMapRow, string>
   counter_days!: Table<CounterDay, string>
   counter_opening_values!: Table<CounterOpeningValue, string>
+  counter_value_moves!: Table<CounterValueMove, string>
 
   constructor(name = 'SraCarpetsDB_v23') {
     super(name)
@@ -139,6 +141,14 @@ export class SraCarpetsDatabase extends Dexie {
       sync_checkpoints: 'table_name, last_pulled_at',
       counter_days: 'id, location_id, day, created_at',
       counter_opening_values: 'id, location_id, day, created_at',
+    })
+    // v5: the counter keeps amounts, not items — every change is its own row
+    this.version(5).stores({
+      ...SCHEMA_V2,
+      sync_checkpoints: 'table_name, last_pulled_at',
+      counter_days: 'id, location_id, day, created_at',
+      counter_opening_values: 'id, location_id, day, created_at',
+      counter_value_moves: 'id, location_id, kind, day, created_at',
     })
   }
 }
@@ -235,6 +245,10 @@ export const SYSTEM_IDS = {
   ACC_GST_IN: '00000000-0000-4000-8000-000000000215',
   /** income: the shop's margin on goods sent to a counter */
   ACC_COUNTER_MARGIN: '00000000-0000-4000-8000-000000000216',
+  /** asset: the value of goods sitting at counters, at what they cost the shop */
+  ACC_COUNTER_STOCK: '00000000-0000-4000-8000-000000000217',
+  /** equity: the uncounted difference between what a counter sells at and what it cost */
+  ACC_UNEARNED: '00000000-0000-4000-8000-000000000218',
 } as const
 
 export const DEFAULT_SETTINGS: BusinessSettings = {
@@ -309,6 +323,24 @@ export async function ensureNewAccounts(targetDb: SraCarpetsDatabase = db): Prom
       code: '4200-COUNTER-MARGIN',
       name: 'Shop margin on goods sold through counters',
       account_type: 'inter_branch_margin' as const,
+      is_payment_account: false,
+      is_active: true,
+      created_at: now,
+    },
+    {
+      id: SYSTEM_IDS.ACC_COUNTER_STOCK,
+      code: '1250-COUNTER-STOCK',
+      name: 'Stock lying at counters (at shop cost)',
+      account_type: 'inventory' as const,
+      is_payment_account: false,
+      is_active: true,
+      created_at: now,
+    },
+    {
+      id: SYSTEM_IDS.ACC_UNEARNED,
+      code: '3300-UNEARNED',
+      name: 'Difference between counter selling value and cost',
+      account_type: 'owner_equity' as const,
       is_payment_account: false,
       is_active: true,
       created_at: now,

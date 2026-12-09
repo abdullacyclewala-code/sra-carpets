@@ -882,3 +882,25 @@ export interface CounterOpeningValue {
   created_by?: string
   created_at: string
 }
+
+
+/**
+ * One change to the two amounts a counter is holding. The counter has no named
+ * stock of its own — it carries a running cost value and a running selling
+ * value, and every movement is one row here.
+ */
+export interface CounterValueMove {
+  id: string
+  location_id: string
+  kind: 'opening' | 'from_shop' | 'payment'
+  day: string
+  /** change to what the goods cost the shop */
+  actual_delta: number
+  /** change to what they will sell for */
+  selling_delta: number
+  reference_id?: string
+  note?: string
+  created_by?: string
+  created_at: string
+  updated_at: string
+}

@@ -324,9 +324,9 @@ export function Dashboard() {
 
       {isOwner ? (
         <div className="grid grid-cols-2 gap-2.5 rise">
-          <Link to="/consignment" className="card p-3.5 flex items-center gap-2.5 active:scale-[0.98]">
+          <Link to="/counter" className="card p-3.5 flex items-center gap-2.5 active:scale-[0.98]">
             <Store size={17} className="text-accent shrink-0" />
-            <span className="text-[13px] font-medium text-ink">Counter stock</span>
+            <span className="text-[13px] font-medium text-ink">Counter</span>
           </Link>
           <Link to="/reports" className="card p-3.5 flex items-center gap-2.5 active:scale-[0.98]">
             <LayoutGrid size={17} className="text-accent shrink-0" />
