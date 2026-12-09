@@ -11,6 +11,8 @@ import { Login } from './pages/Login'
 import { Dashboard } from './pages/Dashboard'
 import { SalesList } from './pages/sales/SalesList'
 import { NewSale } from './pages/sales/NewSale'
+import { QuickBill } from './pages/sales/QuickBill'
+import { QuickStock } from './pages/inventory/QuickStock'
 import { SaleDetail } from './pages/sales/SaleDetail'
 import { Inventory } from './pages/inventory/Inventory'
 import { Customers } from './pages/Customers'
@@ -123,6 +125,8 @@ function AppRoutes() {
           <Route path="/" element={<Dashboard />} />
           <Route path="/sales" element={<SalesList />} />
           <Route path="/sales/new" element={<NewSale />} />
+          <Route path="/quick" element={<QuickBill />} />
+          <Route path="/quick/stock" element={<QuickStock />} />
           <Route path="/sales/:id" element={<SaleDetail />} />
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/inventory/bulk" element={<BulkAdd />} />

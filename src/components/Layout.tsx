@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import {
   House,
   ReceiptText,
+  Zap,
+  PackagePlus,
   Boxes,
   Users,
   LayoutGrid,
@@ -53,6 +55,8 @@ const TABS: Array<{ to: string; label: string; icon: typeof House; end?: boolean
 
 /** Everything that does not earn a tab lives here. */
 const MORE = [
+  { to: '/quick', label: 'Quick bill', icon: Zap, hint: 'Goods not in stock yet' },
+  { to: '/quick/stock', label: 'Waiting for stock', icon: PackagePlus, hint: 'Pieces to add after a quick bill' },
   { to: '/sales/new', label: 'New bill', icon: ReceiptText, hint: 'Ring up a sale' },
   { to: '/credit', label: 'Credit book', icon: Landmark, hint: 'Regulars who pay later' },
   { to: '/transfer', label: 'Send to counter', icon: Store, hint: 'Move goods from the shop to a counter', ownerOnly: true },

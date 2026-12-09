@@ -105,6 +105,9 @@ export interface Product {
   tax_rate_percent: number
   hsn_code?: string
   is_active: boolean
+  /** created from a quick bill, before the goods reached the stock book */
+  is_quick_bill?: boolean
+  quick_source?: 'bill' | 'manual'
   created_by?: string
   created_at: string
   updated_at: string
@@ -901,6 +904,37 @@ export interface CounterValueMove {
   reference_id?: string
   note?: string
   created_by?: string
+  created_at: string
+  updated_at: string
+}
+
+
+/**
+ * A product billed before it reached the stock book.
+ *
+ * Quick billing lets the shop sell goods the moment they arrive. Nothing is
+ * tied to a supplier or a party — only this product's own generated id — so a
+ * missing party can never strand the record. When the stock is actually
+ * counted in, the pieces are added from here.
+ */
+export interface QuickPendingProduct {
+  id: string
+  product_id: string
+  variant_id: string
+  sale_id: string
+  sale_item_id: string
+  qty_sold: number
+  /** pieces sold that had no stock behind them */
+  qty_base_sold: number
+  /** how many of the pieces arrived, when the shop knows */
+  qty_on_hand?: number | null
+  cost_price: number
+  selling_price: number
+  price_unit: 'piece' | 'sqft'
+  area_sqft?: number | null
+  day: string
+  status: 'pending' | 'stocked'
+  notes?: string
   created_at: string
   updated_at: string
 }

@@ -12,6 +12,7 @@ import {
   Store,
   ChevronRight,
   PackageOpen,
+  Zap,
 } from 'lucide-react'
 import { db } from '../db/dexie'
 import { useAppStore } from '../store/appStore'
@@ -112,6 +113,7 @@ export function Dashboard() {
   const sparkMax = Math.max(1, ...series.map((p) => p.net_sales))
 
   const primary = [
+    { to: '/quick', label: 'Quick Bill', hint: 'Stock not in the book yet', icon: Zap },
     { to: '/sales/new', label: 'New Bill', hint: 'Record a sale', icon: ShoppingCart },
     { to: '/inventory', label: 'Stock', hint: 'View & add goods', icon: Boxes },
     { to: '/reports', label: 'Reports', hint: 'Insights', icon: BarChart3 },

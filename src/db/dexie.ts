@@ -12,6 +12,7 @@ import type {
   CounterDay,
   CounterOpeningValue,
   CounterValueMove,
+  QuickPendingProduct,
   CustomerPriceRule,
   Expense,
   ExpenseCategory,
@@ -125,6 +126,7 @@ export class SraCarpetsDatabase extends Dexie {
   counter_days!: Table<CounterDay, string>
   counter_opening_values!: Table<CounterOpeningValue, string>
   counter_value_moves!: Table<CounterValueMove, string>
+  quick_pending!: Table<QuickPendingProduct, string>
 
   constructor(name = 'SraCarpetsDB_v23') {
     super(name)
@@ -149,6 +151,15 @@ export class SraCarpetsDatabase extends Dexie {
       counter_days: 'id, location_id, day, created_at',
       counter_opening_values: 'id, location_id, day, created_at',
       counter_value_moves: 'id, location_id, kind, day, created_at',
+    })
+    // v6: goods can be billed the day they arrive, before they are stocked
+    this.version(6).stores({
+      ...SCHEMA_V2,
+      sync_checkpoints: 'table_name, last_pulled_at',
+      counter_days: 'id, location_id, day, created_at',
+      counter_opening_values: 'id, location_id, day, created_at',
+      counter_value_moves: 'id, location_id, kind, day, created_at',
+      quick_pending: 'id, product_id, variant_id, sale_id, day, status',
     })
   }
 }
