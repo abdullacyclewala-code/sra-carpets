@@ -328,6 +328,9 @@ export function Inventory() {
               wholesale_price: newWholesale ? Number(newWholesale) : null,
               // "₹88 a square foot" — the piece price is derived from the size
               retail_rate_per_sqft: newRateSqft ? Number(newRateSqft) : null,
+              // the cost is kept on the product itself — both prices live on the
+              // price list even before (or after) any stock passes through
+              net_rate_reference: newCost ? Number(newCost) : null,
             },
           ],
         },

@@ -126,6 +126,9 @@ export function BulkAdd() {
               wholesale_price: r.wholesale ? Number(r.wholesale) : null,
               // "₹88 a sqft" — createProduct works the whole price out from the size
               retail_rate_per_sqft: r.rateSqft ? Number(r.rateSqft) : null,
+              // what the shop paid — saved on the product itself, so a price-list
+              // bill has both prices even when no stock is put on the shelf
+              net_rate_reference: r.cost ? Number(r.cost) : null,
             },
           ],
         }

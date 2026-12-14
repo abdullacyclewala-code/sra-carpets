@@ -280,7 +280,7 @@ export function QuickBill() {
   }
 
   return (
-    <div className="max-w-[720px] mx-auto space-y-3 pb-[190px]">
+    <div className="max-w-[720px] mx-auto space-y-3 pb-[210px]">
       <div className="flex items-center gap-2">
         <button
           onClick={() => navigate('/')}
@@ -681,9 +681,11 @@ export function QuickBill() {
 
       {error ? <div className="card p-3 border-danger/40 text-[12px] text-danger">{error}</div> : null}
 
-      {/* fixed bottom bar — total, payment, go */}
-      <div className="fixed bottom-0 inset-x-0 z-20 bg-navy-deep/95 backdrop-blur border-t border-line no-print">
-        <div className="max-w-[720px] mx-auto px-3 pt-2.5 pb-3 safe-bottom space-y-2">
+      {/* fixed bottom bar — total, payment, go. On a phone it sits ABOVE the
+          bottom nav (68px), the same way the New Bill bar does — at bottom-0 it
+          was hidden behind the nav and the Bill button could not be reached. */}
+      <div className="fixed bottom-[68px] lg:bottom-0 inset-x-0 z-20 bg-navy-deep/95 backdrop-blur border-t border-line no-print">
+        <div className="max-w-[720px] mx-auto px-3 pt-2.5 pb-3 space-y-2">
           <div className="flex items-center justify-between text-[11.5px]">
             <span className="text-muted">
               {lines.length === 0 ? 'Pick from the list above' : `Cost ${rupee(cost)} · `}
