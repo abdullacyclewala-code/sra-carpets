@@ -30,19 +30,19 @@ export function QuickStock() {
 
   const pending = useMemo(() => (rows ?? []).filter((r) => r.pending_rows > 0), [rows])
 
-  async function add(productId: string, suggestedCost: number) {
+  async function add(rowKey: string, productId: string, variantId: string, suggestedCost: number) {
     if (!staff) return
-    const q = Number((qty[productId] ?? '').replace(/[^\d.]/g, '')) || 0
-    const c = Number((cost[productId] ?? '').replace(/[^\d.]/g, '')) || suggestedCost
+    const q = Number((qty[rowKey] ?? '').replace(/[^\d.]/g, '')) || 0
+    const c = Number((cost[rowKey] ?? '').replace(/[^\d.]/g, '')) || suggestedCost
     if (!(q > 0)) {
       toast('warning', 'Enter how many pieces arrived.')
       return
     }
-    setBusy(productId)
+    setBusy(rowKey)
     try {
-      await stockInQuickProduct({ product_id: productId, qty: q, unit_cost: c }, staff)
+      await stockInQuickProduct({ product_id: productId, variant_id: variantId, qty: q, unit_cost: c }, staff)
       toast('success', `${q} pieces added to stock at ${rupee(c)}.`)
-      setQty((p) => ({ ...p, [productId]: '' }))
+      setQty((p) => ({ ...p, [rowKey]: '' }))
     } catch (e) {
       toast('error', e instanceof Error ? e.message : 'Could not add these pieces.')
     } finally {
@@ -76,8 +76,9 @@ export function QuickStock() {
         pending.map((r) => {
           const name = r.product?.name ?? r.variant?.variant_sku ?? 'Product'
           const size = r.variant?.size_display ?? ''
+          const rowKey = `${r.product_id}:${r.variant_id}`
           return (
-            <div key={r.product_id} className="card p-3.5 space-y-2.5">
+            <div key={rowKey} className="card p-3.5 space-y-2.5">
               <div className="flex items-start gap-2">
                 <Package size={17} className="text-accent mt-0.5 shrink-0" />
                 <div className="min-w-0 flex-1">
@@ -116,11 +117,11 @@ export function QuickStock() {
 
               <button
                 className="btn btn-primary w-full"
-                disabled={busy === r.product_id || !(Number(qty[r.product_id] ?? 0) > 0)}
-                onClick={() => void add(r.product_id, r.cost_price)}
+                disabled={busy === rowKey || !(Number(qty[rowKey] ?? 0) > 0)}
+                onClick={() => void add(rowKey, r.product_id, r.variant_id, r.cost_price)}
               >
                 <PackagePlus size={16} />
-                {busy === r.product_id ? 'Adding…' : `Add to stock at ${rupee(Number(cost[r.product_id] || r.cost_price))} each`}
+                {busy === rowKey ? 'Adding…' : `Add to stock at ${rupee(Number(cost[rowKey] || r.cost_price))} each`}
               </button>
             </div>
           )

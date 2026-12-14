@@ -5,7 +5,7 @@ import { money, parseSizeExpression } from '../lib/sizeAndUnits'
 import { BusinessRuleError } from '../lib/errors'
 import { createProduct } from './catalog'
 import { postJournal } from './journal'
-import { appendMovement, applyBalanceDelta, createStockLot, getBalanceRow, holderKeyFor, toQty } from './inventory'
+import { appendMovement, applyBalanceDelta, createStockLot, holderKeyFor, toQty } from './inventory'
 import { recordCashMovement, getOpenSession } from './cash'
 import { nextDocumentNumber, nextInvoiceNumber, nextLocalReceiptRef } from './sequences'
 import { writeAudit, enqueueOutbox } from './audit'
@@ -51,13 +51,19 @@ export interface QuickPin {
   /** the unit the selling price is quoted in */
   price_unit: 'piece' | 'sqft'
   /** the unit the piece itself is stocked in */
-  stock_unit: 'piece' | 'sqft'
+  stock_unit: StockUnit
   /** what was billed */
   qty: number
   sale_unit: 'piece' | 'sqft'
   /** what was actually charged for one sale unit on this bill; defaults to selling_price */
   charged_price?: number | null
   category_id?: string
+  /**
+   * The area of one piece, when the product is already on file. A picked
+   * product's own area decides — its printed size is never re-read as feet.
+   * Leave undefined on a new line so the typed size is read the usual way.
+   */
+  area_sqft?: number | null
   tax_rate_percent?: number
   quantity_on_hand?: number | null
   notes?: string
@@ -89,13 +95,25 @@ export function priceQuickLine(pin: {
   cost_unit?: 'piece' | 'sqft'
   selling_price: number
   price_unit: 'piece' | 'sqft'
-  stock_unit?: 'piece' | 'sqft'
+  stock_unit?: StockUnit
   qty: number
   sale_unit: 'piece' | 'sqft'
   charged_price?: number | null
+  /** a picked product's own area — it decides instead of re-reading the printed size */
+  area_sqft?: number | null
 }): { ok: boolean; error?: string; area_sqft: number | null; unit_price: number; total: number; cost_total: number } {
-  const parsed = parseSizeExpression(pin.size_input ?? '', 'rectangle', pin.size_unit ?? 'ft')
-  const area = parsed.valid ? parsed.areaSqft ?? null : null
+  // A product picked from the saved list carries its own area from the
+  // catalogue — even when the catalogue has none (a sizeless doormat sold by
+  // the pic). Its printed size may be "16/24 in" or a trade shorthand like
+  // "22/55" that must not be read as feet, so a picked line never re-parses.
+  // Only a genuinely new line reads the size the shop typed.
+  let area: number | null
+  if (pin.area_sqft !== undefined) {
+    area = pin.area_sqft !== null && pin.area_sqft > 0 ? pin.area_sqft : null
+  } else {
+    const parsed = parseSizeExpression(pin.size_input ?? '', 'rectangle', pin.size_unit ?? 'ft')
+    area = parsed.valid ? parsed.areaSqft ?? null : null
+  }
   if (pin.price_unit === 'sqft' && (!area || area <= 0)) {
     return {
       ok: false,
@@ -136,6 +154,147 @@ export function priceQuickLine(pin: {
   return { ok: true, area_sqft: area, unit_price: unitPrice, total, cost_total: costTotal }
 }
 
+/**
+ * The shelf as the bill sees it: what is on it, and which lots would go first.
+ * A bill is planned against this state line by line, so two lines of the same
+ * product can never both claim the same pieces — and the screen's live profit
+ * estimate is computed by this same function, never by a second copy of the
+ * arithmetic.
+ */
+export interface ShelfLot {
+  id: string
+  remaining: number
+  /** landed cost when known, else the plain unit cost */
+  cost: number
+}
+
+export interface ShelfState {
+  qty: Map<string, number>
+  lots: Map<string, ShelfLot[]>
+}
+
+export interface ShelfSnapshot {
+  balances: Array<{ variant_id: string; holder_key: string; sellable_qty?: number | null }>
+  lots: Array<{
+    id: string
+    variant_id: string
+    holder_key?: string | null
+    remaining_qty?: number | null
+    unit_cost?: number | null
+    landed_unit_cost?: number | null
+    received_at?: string | null
+  }>
+}
+
+/** Build the planning state for one shelf (one location). */
+export function makeShelfState(holderKey: string, snapshot: ShelfSnapshot): ShelfState {
+  const qty = new Map<string, number>()
+  for (const b of snapshot.balances) {
+    if (b.holder_key !== holderKey) continue
+    qty.set(b.variant_id, (qty.get(b.variant_id) ?? 0) + Math.max(0, b.sellable_qty ?? 0))
+  }
+  const lots = new Map<string, ShelfLot[]>()
+  const sorted = snapshot.lots
+    .filter((l) => l.holder_key === holderKey && (l.remaining_qty ?? 0) > 0)
+    .sort((a, b) => String(a.received_at ?? '').localeCompare(String(b.received_at ?? '')))
+  for (const l of sorted) {
+    const list = lots.get(l.variant_id) ?? []
+    list.push({ id: l.id, remaining: l.remaining_qty ?? 0, cost: l.landed_unit_cost ?? l.unit_cost ?? 0 })
+    lots.set(l.variant_id, list)
+  }
+  return { qty, lots }
+}
+
+export interface QuickLinePlan {
+  /** how much leaves the shelf, in the variant's base unit */
+  baseQty: number
+  /** how much of that is really there (FIFO lots decided the cost) */
+  fromStock: number
+  /** how much was billed that was never in the stock book */
+  unknown: number
+  /** the typed cost expressed in the shelf's base unit */
+  costPerBaseUnit: number
+  cogs: number
+  /** the exact lots this line takes, in order — what posting will apply */
+  lotTakes: Array<{ lot_id: string; take: number; unit_cost: number }>
+}
+
+/**
+ * Plan one bill line against the shelf: how much leaves, how much was really
+ * there, and what it cost. Mutates `shelf` — what this line takes is gone for
+ * the lines after it.
+ */
+export function planQuickLine(params: {
+  pin: QuickPin
+  area: number | null
+  baseUnit: StockUnit
+  variantId: string
+  shelf: ShelfState
+}): QuickLinePlan {
+  const { pin, area, baseUnit, variantId, shelf } = params
+  const TINY_PLAN = 0.0001
+
+  let baseQty: number
+  if (pin.stock_unit === 'sqft') {
+    baseQty = pin.sale_unit === 'sqft' ? pin.qty : toQty(pin.qty * (area ?? 0))
+  } else if (pin.sale_unit === 'sqft') {
+    if (!area || area <= 0) {
+      throw new BusinessRuleError(`${pin.name}: the size is needed to sell by the sq ft.`, 'VALIDATION')
+    }
+    baseQty = toQty(pin.qty / area)
+  } else {
+    baseQty = pin.qty
+  }
+
+  const onShelf = Math.max(0, shelf.qty.get(variantId) ?? 0)
+  const wantFromStock = toQty(Math.max(0, Math.min(onShelf, baseQty)))
+
+  // the cost the shop typed, expressed in the unit the shelf holds
+  const cu = pin.cost_unit ?? 'piece'
+  const costPerBaseUnit = (() => {
+    if (baseUnit === 'sqft') {
+      if (cu === 'sqft') return money(pin.cost_price)
+      return area && area > 0 ? money(pin.cost_price / area) : money(pin.cost_price)
+    }
+    if (cu === 'sqft') return money(pin.cost_price * (area ?? 0))
+    return money(pin.cost_price)
+  })()
+
+  // FIFO across the lots really on this shelf. What the lots can actually
+  // supply is what came from stock — a balance whose lots do not back it
+  // up must not quietly cost those pieces at nothing.
+  const lotTakes: QuickLinePlan['lotTakes'] = []
+  let stockedCost = 0
+  let taken = 0
+  if (wantFromStock > TINY_PLAN) {
+    const lots = shelf.lots.get(variantId) ?? []
+    for (const lot of lots) {
+      if (taken >= wantFromStock - TINY_PLAN) break
+      if (lot.remaining <= TINY_PLAN) continue
+      const take = toQty(Math.min(lot.remaining, wantFromStock - taken))
+      if (take <= TINY_PLAN) continue
+      lot.remaining = toQty(lot.remaining - take)
+      taken = toQty(taken + take)
+      stockedCost = money(stockedCost + take * lot.cost)
+      lotTakes.push({ lot_id: lot.id, take, unit_cost: lot.cost })
+    }
+  }
+  const fromStock = taken
+  const remaining = Math.max(0, toQty((shelf.qty.get(variantId) ?? 0) - fromStock))
+  shelf.qty.set(variantId, remaining)
+
+  const unknown = toQty(baseQty - fromStock)
+  const cogs = money(stockedCost + unknown * costPerBaseUnit)
+  return {
+    baseQty,
+    fromStock,
+    unknown,
+    costPerBaseUnit,
+    cogs,
+    lotTakes,
+  }
+}
+
 async function findOrCreateQuickProduct(
   pin: QuickPin,
   actor: StaffMember,
@@ -169,6 +328,14 @@ async function findOrCreateQuickProduct(
   const parsed = parseSizeExpression(pin.size_input ?? '', pin.shape ?? 'rectangle', pin.size_unit ?? 'ft')
   if (!parsed.valid) throw new BusinessRuleError(parsed.error ?? 'Enter the size, for example 4*6.', 'VALIDATION')
 
+  // What the catalogue stores must mean the same thing the bill meant:
+  // a cost typed per square foot is saved as the piece's cost (₹85/sqft on a
+  // 4×6 is a ₹2,040 piece), and the retail rate is kept as the rate. Otherwise
+  // the Stock screen would show "cost ₹85" for a ₹2,040 piece.
+  const area = parsed.areaSqft && parsed.areaSqft > 0 ? parsed.areaSqft : null
+  const pieceCost =
+    (pin.cost_unit ?? 'piece') === 'sqft' ? (area ? money(pin.cost_price * area) : null) : money(pin.cost_price)
+
   const { product, variants } = await createProduct(
     {
       name: pin.name.trim(),
@@ -185,7 +352,7 @@ async function findOrCreateQuickProduct(
           allowed_sale_units: pin.stock_unit === 'sqft' ? ['sqft', 'piece'] : ['piece', 'sqft'],
           retail_price: pin.price_unit === 'sqft' ? null : pin.selling_price,
           retail_rate_per_sqft: pin.price_unit === 'sqft' ? pin.selling_price : null,
-          net_rate_reference: pin.price_unit === 'sqft' ? null : pin.cost_price,
+          net_rate_reference: pieceCost,
         },
       ],
     } as never,
@@ -284,67 +451,23 @@ export async function postQuickBill(
       unknown: number
       lineTotal: number
       cogs: number
+      lotTakes: QuickLinePlan['lotTakes']
     }> = []
+
+    // The shelf this bill is planned against, read once. Each line's plan
+    // takes what it needs from it, so two lines of the same product can never
+    // both count the same pieces — and what is applied after is exactly what
+    // was planned.
+    const allBalances = await targetDb.stock_balances.toArray()
+    const allLots = await targetDb.stock_lots.toArray()
+    const shelf = makeShelfState(holderKey, { balances: allBalances, lots: allLots })
 
     for (const pin of input.lines) {
       const priced = priceQuickLine(pin)
       const { product, variant } = await findOrCreateQuickProduct(pin, actor, targetDb)
       const area = priced.area_sqft ?? variant.area_sqft ?? null
 
-      // how much leaves the shelf: pieces, counted in whatever the product is
-      // stocked in. A carpet stocked by the piece sold by the sq ft still
-      // leaves as a fraction of a piece.
-      let baseQty: number
-      if (pin.stock_unit === 'sqft') {
-        // sold by area and stocked by area
-        baseQty = pin.sale_unit === 'sqft' ? pin.qty : toQty(pin.qty * (area ?? 0))
-      } else if (pin.sale_unit === 'sqft') {
-        if (!area || area <= 0) {
-          throw new BusinessRuleError(`${pin.name}: the size is needed to sell by the sq ft.`, 'VALIDATION')
-        }
-        baseQty = toQty(pin.qty / area)
-      } else {
-        baseQty = pin.qty
-      }
-
-      const balance = await getBalanceRow(variant.id, holderKey, targetDb)
-      const onShelf = Math.max(0, Math.min(balance?.sellable_qty ?? 0, baseQty))
-      const fromStock = variant.base_unit === (pin.sale_unit as StockUnit) || pin.sale_unit === 'piece'
-        ? Math.min(onShelf, baseQty)
-        : Math.min(onShelf, baseQty)
-
-      // cost per base unit: piece price as-is; a sq ft price covers a piece's area
-      // the cost the shop typed, expressed in the unit the shelf holds:
-      //   per sq ft      → stays per sq ft on an area shelf
-      //   per piece      → spread over the piece's area on an area shelf
-      const costPerBaseUnit = (() => {
-        const cu = pin.cost_unit ?? 'piece'
-        if (variant.base_unit === 'sqft') {
-          if (cu === 'sqft') return money(pin.cost_price)
-          return area && area > 0 ? money(pin.cost_price / area) : money(pin.cost_price)
-        }
-        if (cu === 'sqft') return money(pin.cost_price * (area ?? 0))
-        return money(pin.cost_price)
-      })()
-
-      // when the goods are already on the shelf, their real FIFO cost decides —
-      // the price typed on the line only covers what is not stocked yet.
-      let stockedCost = 0
-      if (fromStock > TINY) {
-        const lots = (await targetDb.stock_lots
-          .where({ variant_id: variant.id, holder_key: holderKey })
-          .toArray())
-          .filter((l) => l.remaining_qty > TINY)
-          .sort((a, b) => (a.received_at < b.received_at ? -1 : 1))
-        let need = fromStock
-        for (const lot of lots) {
-          if (need <= TINY) break
-          const take = Math.min(lot.remaining_qty, need)
-          stockedCost = money(stockedCost + take * (lot.landed_unit_cost ?? lot.unit_cost ?? 0))
-          need = toQty(need - take)
-        }
-      }
-      const lineCogs = money(stockedCost + (baseQty - fromStock) * costPerBaseUnit)
+      const plan = planQuickLine({ pin, area, baseUnit: variant.base_unit, variantId: variant.id, shelf })
       preparedLines.push({
         pin,
         product,
@@ -352,13 +475,14 @@ export async function postQuickBill(
         qty: pin.qty,
         saleUnit: pin.sale_unit,
         unitPrice: priced.unit_price,
-        baseQty,
+        baseQty: plan.baseQty,
         areaSqft: area,
-        costPerBaseUnit,
-        fromStock,
-        unknown: toQty(baseQty - fromStock),
+        costPerBaseUnit: plan.costPerBaseUnit,
+        fromStock: plan.fromStock,
+        unknown: plan.unknown,
         lineTotal: priced.total,
-        cogs: lineCogs,
+        cogs: plan.cogs,
+        lotTakes: plan.lotTakes,
       })
     }
 
@@ -424,19 +548,14 @@ export async function postQuickBill(
       const saleItemId = uuid()
 
       // ---- pieces that are really there leave their real lots ----
+      // Exactly the lots the plan chose: the same arithmetic the screen showed.
       let takenFromLots = 0
       if (line.fromStock > TINY) {
-        const lots = (await targetDb.stock_lots
-          .where({ variant_id: line.variant.id, holder_key: holderKey })
-          .toArray())
-          .filter((l) => l.remaining_qty > TINY)
-          .sort((a, b) => (a.received_at < b.received_at ? -1 : 1))
-        for (const lot of lots) {
-          if (takenFromLots >= line.fromStock - TINY) break
-          const take = toQty(Math.min(lot.remaining_qty, line.fromStock - takenFromLots))
-          if (take <= TINY) continue
-          await targetDb.stock_lots.put({ ...lot, remaining_qty: toQty(lot.remaining_qty - take) })
-          takenFromLots = toQty(takenFromLots + take)
+        for (const take of line.lotTakes) {
+          const lot = await targetDb.stock_lots.get(take.lot_id)
+          if (!lot) continue
+          await targetDb.stock_lots.put({ ...lot, remaining_qty: toQty(Math.max(0, (lot.remaining_qty ?? 0) - take.take)) })
+          takenFromLots = toQty(takenFromLots + take.take)
         }
         if (takenFromLots > TINY) {
           await applyBalanceDelta(
@@ -747,6 +866,8 @@ export async function postQuickBill(
  */
 export interface StockInQuickInput {
   product_id: string
+  /** the exact size that was billed without stock; a one-size product can leave it out */
+  variant_id?: string
   qty: number
   /** what one base unit cost; the shop's own cost, not a supplier's */
   unit_cost: number
@@ -766,8 +887,16 @@ export async function stockInQuickProduct(
     const product = await targetDb.products.get(input.product_id)
     if (!product) throw new BusinessRuleError('That product is not on file.', 'NOT_FOUND')
     const variants = await targetDb.product_variants.where('product_id').equals(product.id).toArray()
-    const variant = variants[0]
-    if (!variant) throw new BusinessRuleError('That product has no size on file.', 'NOT_FOUND')
+    // The stock must land on the size that was actually billed. A saved
+    // product can have several sizes; taking "the first one" would put a
+    // 3×5's pieces onto a different carpet's shelf.
+    const variant = input.variant_id ? variants.find((v) => v.id === input.variant_id) : variants[0]
+    if (!variant) {
+      throw new BusinessRuleError(
+        input.variant_id ? 'That size is not on file for this product.' : 'That product has no size on file.',
+        'NOT_FOUND'
+      )
+    }
 
     const locationId = input.location_id ?? SYSTEM_IDS.MAIN_SHOP_LOC
     const holderKey = holderKeyFor({ holderType: 'location', locationId })
@@ -833,13 +962,22 @@ export async function stockInQuickProduct(
       targetDb
     )
 
-    // keep the stock book's own price in step with what was typed today
-    await targetDb.products.put({ ...product, is_quick_bill: false, updated_at: nowISO() })
-
-    // and close off every bill line that was waiting for these pieces
+    // and close off the bill lines that were waiting for these pieces — only
+    // the size just stocked; another size of the same product may still wait
     const waiting = await targetDb.quick_pending.where('product_id').equals(product.id).toArray()
+    let stillWaiting = 0
     for (const row of waiting) {
-      await targetDb.quick_pending.put({ ...row, status: 'stocked', updated_at: nowISO() })
+      if (row.variant_id === variant.id && row.status === 'pending') {
+        await targetDb.quick_pending.put({ ...row, status: 'stocked', updated_at: nowISO() })
+      } else if (row.status === 'pending') {
+        stillWaiting += 1
+      }
+    }
+
+    // keep the stock book's own price in step with what was typed today —
+    // and only stop calling it a quick product once nothing is waiting
+    if (stillWaiting === 0) {
+      await targetDb.products.put({ ...product, is_quick_bill: false, updated_at: nowISO() })
     }
 
     await writeAudit(
@@ -861,14 +999,18 @@ export async function stockInQuickProduct(
 /** The quick products waiting to be stocked, newest first. */
 export async function quickPendings(targetDb: SraCarpetsDatabase = db) {
   const rows = await targetDb.quick_pending.toArray()
-  const byProduct = new Map<string, typeof rows>()
+  // One row per size, not per product: a carpet with 3×5 and 4×6 that were both
+  // billed before stock must be stocked in size by size, or the pieces land on
+  // the wrong shelf.
+  const byVariant = new Map<string, typeof rows>()
   for (const r of rows) {
-    const list = byProduct.get(r.product_id) ?? []
+    const list = byVariant.get(r.variant_id) ?? []
     list.push(r)
-    byProduct.set(r.product_id, list)
+    byVariant.set(r.variant_id, list)
   }
   const out: Array<{
     product_id: string
+    variant_id: string
     product: Product | undefined
     variant: ProductVariant | undefined
     last_day: string
@@ -878,13 +1020,14 @@ export async function quickPendings(targetDb: SraCarpetsDatabase = db) {
     area_sqft: number | null
     pending_rows: number
   }> = []
-  for (const [productId, list] of byProduct) {
+  for (const list of byVariant.values()) {
     list.sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
     const newest = list[0]
-    const product = await targetDb.products.get(productId)
+    const product = await targetDb.products.get(newest.product_id)
     const variant = await targetDb.product_variants.get(newest.variant_id)
     out.push({
-      product_id: productId,
+      product_id: newest.product_id,
+      variant_id: newest.variant_id,
       product,
       variant,
       last_day: newest.day,
