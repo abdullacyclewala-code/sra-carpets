@@ -302,10 +302,11 @@ export function draftProblem(line: BillDraftLine, priced: { ok: boolean; error?:
   if (!(draftNum(line.qty) > 0)) return 'Enter how many pieces.'
   if (!priced.ok) return priced.error ?? 'Check the size and the prices.'
   if (!(draftNum(line.sell) > 0)) return 'Enter the selling price.'
-  if (line.cost.trim() === '') {
-    return line.kind === 'new'
-      ? 'Enter the cost price too — both prices are saved for next time.'
-      : 'Enter the cost price.'
+  // A NEW product carries both prices into the catalogue — cost included.
+  // A saved product already has its cost on file; if that was never recorded
+  // the bill still goes through (at ₹0 cost, exactly as the old screen did).
+  if (line.kind === 'new' && line.cost.trim() === '') {
+    return 'Enter the cost price too — both prices are saved for next time.'
   }
   return null
 }

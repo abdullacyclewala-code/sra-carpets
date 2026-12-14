@@ -281,6 +281,42 @@ describe('billing a saved product regardless of stock', () => {
     expect(est.perLine[newLine.key].unknown).toBe(2)
   })
 
+  it('a saved product whose cost was never recorded still bills — at ₹0 cost, like the old screen', async () => {
+    const { variants } = await createProduct(
+      {
+        name: 'No Cost Yet Mat',
+        category_id: SYSTEM_IDS.CAT_DOORMAT,
+        track_rolls: false,
+        variants: [{ size_input: '', shape: 'custom', base_unit: 'piece', default_sale_unit: 'piece', retail_price: 150 }],
+      },
+      owner,
+      db
+    )
+    const row = (await rowsNow()).find((r) => r.variantId === variants[0].id)!
+    expect(row.cost).toBe(0)
+    const line = draftFromRow(row) // cost stays blank
+    const est = estimateBill([line], {
+      rows: await rowsNow(),
+      holderKey: HOLDER,
+      snapshot: { balances: [], lots: [] },
+    })
+    expect(est.perLine[line.key].ok).toBe(true)
+    expect(est.perLine[line.key].error).toBeUndefined()
+    expect(est.total).toBe(150)
+    expect(est.cost).toBe(0)
+    const res = await postQuickBill(
+      {
+        location_id: SYSTEM_IDS.MAIN_SHOP_LOC,
+        payment_lines: [{ method: 'cash', amount: 150 }],
+        lines: [draftToPin(line)],
+      },
+      owner,
+      db
+    )
+    expect(res.sale.grand_total).toBe(150)
+    expect(res.sale.gross_profit).toBe(150)
+  })
+
   it('two lines of the same saved product never claim the same stock twice', async () => {
     const variant = await savedDoormat('Twice Billed Mat', 100, 80, 3)
     const row = (await rowsNow()).find((r) => r.variantId === variant.id)!
